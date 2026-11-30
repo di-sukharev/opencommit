@@ -136,6 +136,33 @@ it('keeps a new OpenAI key away from the saved gateway', async () => {
   expect(savedConfig).not.toHaveProperty('OCO_API_CUSTOM_HEADERS');
 });
 
+it('saves the endpoint that Azure needs', async () => {
+  const endpoint = 'https://new-resource.openai.azure.com';
+  writeFileSync(
+    configPath,
+    [
+      'OCO_AI_PROVIDER=azure',
+      'OCO_API_KEY=old-azure-key',
+      'OCO_API_URL=https://old-resource.openai.azure.com'
+    ].join('\n')
+  );
+  select
+    .mockResolvedValueOnce('other')
+    .mockResolvedValueOnce('azure')
+    .mockResolvedValueOnce('test-deployment');
+  text.mockResolvedValueOnce(endpoint);
+  password.mockResolvedValueOnce('new-azure-key');
+
+  await expect(runSetup()).resolves.toBe(true);
+
+  expect(getGlobalConfig()).toMatchObject({
+    OCO_AI_PROVIDER: 'azure',
+    OCO_API_KEY: 'new-azure-key',
+    OCO_API_URL: endpoint,
+    OCO_MODEL: 'test-deployment'
+  });
+});
+
 it('clears the saved endpoint in the MLX setup, which asks for no URL', async () => {
   writeFileSync(
     configPath,
