@@ -20,8 +20,16 @@ export type ResolvedProxy =
   | null
   | undefined;
 
-const isSupportedProxyUrl = (url: string): boolean =>
-  URL.canParse(url) && /^https?:$/.test(new URL(url).protocol);
+const isSupportedProxyUrl = (proxyUrl: string): boolean => {
+  try {
+    const { protocol, username, password } = new URL(proxyUrl);
+    // The proxy clients decode the credentials, which fails on a plain "%".
+    decodeURIComponent(username + password);
+    return /^https?:$/.test(protocol);
+  } catch {
+    return false;
+  }
+};
 
 let isEnvProxyWarningShown = false;
 
@@ -37,7 +45,9 @@ export function resolveProxy(proxySetting?: ProxySetting): ResolvedProxy {
   // The messages leave out the URLs, which can contain credentials.
   if (typeof proxySetting === 'string' && proxySetting.trim().length > 0) {
     if (!isSupportedProxyUrl(proxySetting)) {
-      throw new Error('OCO_PROXY must be an http:// or https:// URL, or null.');
+      throw new Error(
+        'OCO_PROXY must be a valid http:// or https:// URL, or null.'
+      );
     }
     return { url: proxySetting };
   }
@@ -51,7 +61,7 @@ export function resolveProxy(proxySetting?: ProxySetting): ResolvedProxy {
     if (!isEnvProxyWarningShown) {
       isEnvProxyWarningShown = true;
       console.warn(
-        '[Proxy Error] HTTPS_PROXY or HTTP_PROXY is not an http:// or https:// URL. OpenCommit connects directly.'
+        '[Proxy Error] HTTPS_PROXY or HTTP_PROXY is not a valid http:// or https:// URL. OpenCommit connects directly.'
       );
     }
     return null;

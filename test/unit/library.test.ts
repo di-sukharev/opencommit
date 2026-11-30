@@ -387,7 +387,11 @@ describe('generateCommitMessage', () => {
       },
       usesProxy: false
     },
-    ...['socks5://127.0.0.1:9', '127.0.0.1:9'].map((url) => ({
+    ...[
+      'socks5://127.0.0.1:9',
+      '127.0.0.1:9',
+      'http://user:100%@127.0.0.1:9'
+    ].map((url) => ({
       route: `directly with the unsupported HTTPS_PROXY ${url}`,
       configure: () => {
         process.env.HTTPS_PROXY = url;
