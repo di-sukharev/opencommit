@@ -1047,13 +1047,15 @@ it('uses a key prompted for a repository provider without saving it globally', a
       `OCO_AI_PROVIDER=deepseek\nOCO_API_URL=${server.baseUrl}\n`
     );
 
-    const oco = await runCli(['--yes'], {
+    const oco = await runCli([], {
       cwd: gitDir,
       env: { HOME: homeDir }
     });
 
     await oco.findByText('Enter your API key:');
     oco.userEvent.keyboard('test-repo-key[Enter]');
+    await oco.findByText('Confirm the commit message?');
+    oco.userEvent.keyboard('[Enter]');
 
     expect(await waitForExit(oco)).toBe(0);
     await assertHeadCommit(gitDir, message);
@@ -1083,13 +1085,15 @@ it('uses a prompted key despite a blank repository key', async () => {
     await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
     writeRepoFile(gitDir, '.env', 'OCO_API_KEY=\n');
 
-    const oco = await runCli(['--yes'], {
+    const oco = await runCli([], {
       cwd: gitDir,
       env: { HOME: homeDir }
     });
 
     await oco.findByText('Enter your API key:');
     oco.userEvent.keyboard('test-prompted-key[Enter]');
+    await oco.findByText('Confirm the commit message?');
+    oco.userEvent.keyboard('[Enter]');
 
     expect(await waitForExit(oco)).toBe(0);
     await assertHeadCommit(gitDir, message);

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { outro } from '@clack/prompts';
+import chalk from 'chalk';
 import { cli } from 'cleye';
 
 import packageJSON from '../package.json' with { type: 'json' };
@@ -17,6 +19,7 @@ import {
 } from './commands/setup';
 import { modelsCommand } from './commands/models';
 import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
+import { getProviderConfigRequirement } from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
 import { stripOcoFlags } from './utils/stripOcoFlags';
 
@@ -25,6 +28,14 @@ setupProxy(resolveProxy(config.OCO_PROXY));
 
 const rawArgv = process.argv.slice(2);
 const extraArgs = stripOcoFlags(rawArgv);
+
+const isSetupRequired = () => {
+  const { OCO_AI_PROVIDER, OCO_API_KEY } = getConfig();
+  const isApiKeyMissing =
+    getProviderConfigRequirement(OCO_AI_PROVIDER) === 'apiKey' && !OCO_API_KEY;
+
+  return isApiKeyMissing || isFirstRun();
+};
 
 cli(
   {
@@ -67,6 +78,14 @@ cli(
 
     await runMigrations();
     await checkIsLatestVersion();
+
+    // `--yes` never prompts, so it cannot run the setup
+    if (flags.yes && isSetupRequired()) {
+      outro(
+        `${chalk.red('✖')} OpenCommit is not configured. Run \`oco setup\` before \`oco --yes\``
+      );
+      process.exit(1);
+    }
 
     // Check for first run and trigger setup wizard
     if (isFirstRun()) {

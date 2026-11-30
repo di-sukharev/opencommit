@@ -276,6 +276,80 @@ describe('errors', () => {
   });
 });
 
+describe('--yes', () => {
+  it.each([1, 2] as const)(
+    'commits without a prompt or a push with %s remote(s)',
+    async (remotes) => {
+      const { gitDir, remoteDir, env } = await prepare({ remotes });
+      await stageGreeting(gitDir);
+
+      const oco = await runCli(['--yes', NO_TTY], {
+        cwd: gitDir,
+        env: { ...env, OCO_GITPUSH: 'true' }
+      });
+
+      expect(await waitForExit(oco)).toBe(0);
+      await assertHeadCommit(gitDir, MESSAGE);
+      expect(
+        await remoteBranchExists(remoteDir!, await getCurrentBranchName(gitDir))
+      ).toBe(false);
+    }
+  );
+
+  it('asks the user to stage files when nothing is staged', async () => {
+    const { gitDir, server, env } = await prepare();
+    await prepareRepo(gitDir, { 'index.ts': 'console.log("Hi");\n' });
+
+    const oco = await runCli(['--yes', NO_TTY], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toContain('git add');
+    expect(server.requestBodies).toHaveLength(0);
+    await assertGitStatus(gitDir, '?? index.ts');
+  });
+
+  it('shows the error of a missing model', async () => {
+    const { gitDir, server, env } = await prepare({
+      response: ({ body }) => ({
+        status: 404,
+        body: {
+          error: { message: `The model '${body?.model}' does not exist` }
+        }
+      })
+    });
+    await stageGreeting(gitDir);
+
+    const oco = await runCli(['--yes', NO_TTY], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toContain("'gpt-4o-mini' is not available");
+    expect(server.requestBodies).toHaveLength(1);
+    await assertGitStatus(gitDir, 'A  index.ts');
+  });
+
+  it.each([
+    ['on the first run', undefined],
+    ['when the saved config has no key', 'OCO_AI_PROVIDER=openai\n']
+  ])('does not ask for an API key %s', async (_, globalConfig) => {
+    const { gitDir, tempDir, server, env } = await prepare();
+    await stageGreeting(gitDir);
+    const configPath = resolve(tempDir, '.opencommit');
+    if (globalConfig) writeFileSync(configPath, globalConfig);
+    seedMigrations(tempDir);
+
+    const oco = await runCli(['--yes', NO_TTY], {
+      cwd: gitDir,
+      env: { ...env, OCO_API_KEY: '' }
+    });
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toContain('oco setup');
+    expect(oco.getStdallStr()).not.toMatch(/TTY|Enter your API key|Select/);
+    expect(server.requestBodies).toHaveLength(0);
+    expect(existsSync(configPath)).toBe(globalConfig !== undefined);
+  });
+});
+
 describe('a missing model', () => {
   it.each(['the environment', 'the global config'])(
     'retries with a model for one run when %s has the missing model',

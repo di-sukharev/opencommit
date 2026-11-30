@@ -233,7 +233,8 @@ export const generateCommitMessageWithConfig = async (
 export const generateCommitMessageByDiff = async (
   diff: string,
   fullGitMojiSpec: boolean = false,
-  context: string = ''
+  context: string = '',
+  canPrompt: boolean = true
 ): Promise<string> => {
   const config = getConfig();
 
@@ -246,7 +247,7 @@ export const generateCommitMessageByDiff = async (
     );
   } catch (error) {
     // Handle model-not-found errors with interactive recovery
-    if (isModelNotFoundError(error)) {
+    if (canPrompt && isModelNotFoundError(error)) {
       const newModel = await handleModelNotFoundError(
         config.OCO_AI_PROVIDER || 'openai',
         config.OCO_MODEL

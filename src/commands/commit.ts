@@ -201,12 +201,14 @@ interface GenerateMessageParams {
   diff: string;
   context: string;
   fullGitMojiSpec: boolean;
+  canPrompt: boolean;
 }
 
 const generateMessage = async ({
   diff,
   context,
-  fullGitMojiSpec
+  fullGitMojiSpec,
+  canPrompt
 }: GenerateMessageParams): Promise<string> => {
   const commitGenerationSpinner = spinner();
   commitGenerationSpinner.start('Generating the commit message');
@@ -215,7 +217,8 @@ const generateMessage = async ({
     const commitMessage = await generateCommitMessageByDiff(
       diff,
       fullGitMojiSpec,
-      context
+      context,
+      canPrompt
     );
 
     commitGenerationSpinner.stop('📝 Commit message generated');
@@ -252,7 +255,12 @@ const generateCommitMessageFromGitDiff = async ({
   fullGitMojiSpec = false,
   skipCommitConfirmation = false
 }: GenerateCommitMessageFromGitDiffParams): Promise<void> => {
-  let commitMessage = await generateMessage({ diff, context, fullGitMojiSpec });
+  let commitMessage = await generateMessage({
+    diff,
+    context,
+    fullGitMojiSpec,
+    canPrompt: !skipCommitConfirmation
+  });
 
   const messageTemplate = checkMessageTemplate(extraArgs);
   if (
@@ -318,6 +326,8 @@ ${chalk.grey('——————————————————')}`
   if (userAction === 'Edit') await editAndCommit(commitMessage, extraArgs);
   else await createCommit(commitMessage, extraArgs);
 
+  if (skipCommitConfirmation) return;
+
   const [, pushError] = await trytm(offerPush());
   if (pushError) {
     exitWithGitError('The commit was created, but the push failed', pushError);
@@ -368,6 +378,13 @@ export async function commit(
   if (stagedFiles.length === 0) {
     stagedFilesSpinner.stop('No files are staged');
 
+    if (skipCommitConfirmation) {
+      outro(
+        `${chalk.red('✖')} Stage files with \`git add\` before you run \`oco --yes\``
+      );
+      process.exit(1);
+    }
+
     const isStageAllAndCommitConfirmedByUser = await confirm({
       message: 'Do you want to stage all files and generate commit message?'
     });
@@ -375,7 +392,13 @@ export async function commit(
     if (isCancel(isStageAllAndCommitConfirmedByUser)) process.exit(1);
 
     if (isStageAllAndCommitConfirmedByUser) {
-      await commit(extraArgs, context, true, fullGitMojiSpec);
+      await commit(
+        extraArgs,
+        context,
+        true,
+        fullGitMojiSpec,
+        skipCommitConfirmation
+      );
       process.exit(0);
     }
 
@@ -393,7 +416,13 @@ export async function commit(
       await gitAdd({ files });
     }
 
-    await commit(extraArgs, context, false, fullGitMojiSpec);
+    await commit(
+      extraArgs,
+      context,
+      false,
+      fullGitMojiSpec,
+      skipCommitConfirmation
+    );
     process.exit(0);
   }
 

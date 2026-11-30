@@ -29,7 +29,7 @@ it('cli flow to generate commit message for 1 new file (staged)', async () => {
       { stage: true }
     );
 
-    const oco = await runCli(['--yes'], {
+    const oco = await runCli([], {
       cwd: gitDir,
       env: getMockOpenAiEnv(server.baseUrl, {
         OCO_GITPUSH: 'true'
@@ -42,6 +42,11 @@ it('cli flow to generate commit message for 1 new file (staged)', async () => {
         'Do you want to stage all files and generate commit message?'
       )
     ).not.toBeInTheConsole();
+
+    expect(
+      await oco.findByText('Confirm the commit message?')
+    ).toBeInTheConsole();
+    oco.userEvent.keyboard('[Enter]');
 
     expect(
       await oco.findByText('Do you want to run `git push`?')
@@ -136,7 +141,7 @@ it('cli flow to generate commit message for 1 changed file (not staged)', async 
     );
     appendRepoFile(gitDir, 'index.ts', 'console.log("Good night World");\n');
 
-    const oco = await runCli(['--yes'], {
+    const oco = await runCli([], {
       cwd: gitDir,
       env: getMockOpenAiEnv(server.baseUrl, {
         OCO_GITPUSH: 'true'

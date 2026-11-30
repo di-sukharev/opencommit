@@ -28,12 +28,17 @@ describe('cli flow to push git branch', () => {
         { stage: true }
       );
 
-      const oco = await runCli(['--yes'], {
+      const oco = await runCli([], {
         cwd: gitDir,
         env: getMockOpenAiEnv(server.baseUrl, {
           OCO_GITPUSH: 'false'
         })
       });
+
+      expect(
+        await oco.findByText('Confirm the commit message?')
+      ).toBeInTheConsole();
+      oco.userEvent.keyboard('[Enter]');
 
       expect(await waitForExit(oco)).toBe(0);
       await assertHeadCommit(
@@ -61,12 +66,17 @@ describe('cli flow to push git branch', () => {
         { stage: true }
       );
 
-      const oco = await runCli(['--yes'], {
+      const oco = await runCli([], {
         cwd: gitDir,
         env: getMockOpenAiEnv(server.baseUrl, {
           OCO_GITPUSH: 'true'
         })
       });
+
+      expect(
+        await oco.findByText('Confirm the commit message?')
+      ).toBeInTheConsole();
+      oco.userEvent.keyboard('[Enter]');
 
       expect(await waitForExit(oco)).toBe(1);
       await assertHeadCommit(
@@ -96,12 +106,17 @@ describe('cli flow to push git branch', () => {
         { stage: true }
       );
 
-      const oco = await runCli(['--yes'], {
+      const oco = await runCli([], {
         cwd: gitDir,
         env: getMockOpenAiEnv(server.baseUrl, {
           OCO_GITPUSH: 'true'
         })
       });
+
+      expect(
+        await oco.findByText('Confirm the commit message?')
+      ).toBeInTheConsole();
+      oco.userEvent.keyboard('[Enter]');
 
       expect(
         await oco.findByText('Do you want to run `git push`?')
@@ -142,12 +157,17 @@ describe('cli flow to push git branch', () => {
         { stage: true }
       );
 
-      const oco = await runCli(['--yes'], {
+      const oco = await runCli([], {
         cwd: gitDir,
         env: getMockOpenAiEnv(server.baseUrl, {
           OCO_GITPUSH: 'true'
         })
       });
+
+      expect(
+        await oco.findByText('Confirm the commit message?')
+      ).toBeInTheConsole();
+      oco.userEvent.keyboard('[Enter]');
 
       expect(
         await oco.findByText('Choose a remote to push to')
@@ -187,12 +207,17 @@ describe('cli flow to push git branch', () => {
         { stage: true }
       );
 
-      const oco = await runCli(['--yes'], {
+      const oco = await runCli([], {
         cwd: gitDir,
         env: getMockOpenAiEnv(server.baseUrl, {
           OCO_GITPUSH: 'true'
         })
       });
+
+      expect(
+        await oco.findByText('Confirm the commit message?')
+      ).toBeInTheConsole();
+      oco.userEvent.keyboard('[Enter]');
 
       expect(
         await oco.findByText('Choose a remote to push to')
