@@ -315,11 +315,6 @@ export async function fetchModelsForProvider(
   return models;
 }
 
-export function getModelsForProvider(provider: string): string[] {
-  const providerKey = provider.toLowerCase() as keyof typeof MODEL_LIST;
-  return MODEL_LIST[providerKey] || MODEL_LIST.openai;
-}
-
 export function clearModelCache(): void {
   try {
     if (existsSync(MODEL_CACHE_PATH)) {
