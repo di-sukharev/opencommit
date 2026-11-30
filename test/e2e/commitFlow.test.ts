@@ -350,6 +350,32 @@ describe('--yes', () => {
   });
 });
 
+it('applies the message template to a regenerated message as it is', async () => {
+  const { gitDir, env } = await prepare({
+    response: ({ requestIndex }) => ({
+      body: {
+        choices: [
+          {
+            message: { content: `fix: charge $$5, $& and $1 (${requestIndex})` }
+          }
+        ]
+      }
+    })
+  });
+  await stageGreeting(gitDir);
+
+  const oco = await runCli(["'#205: $msg'"], { cwd: gitDir, env });
+  await oco.findByText('Confirm the commit message?');
+  oco.userEvent.keyboard('[ArrowDown][Enter]');
+  await oco.findByText('Do you want to regenerate the message?');
+  oco.clear();
+  oco.userEvent.keyboard('[Enter]');
+  await confirmMessage(oco);
+
+  expect(await waitForExit(oco)).toBe(0);
+  await assertHeadCommit(gitDir, '#205: fix: charge $$5, $& and $1 (1)');
+});
+
 describe('a missing model', () => {
   it.each(['the environment', 'the global config'])(
     'retries with a model for one run when %s has the missing model',

@@ -188,13 +188,11 @@ const editAndCommit = async (commitMessage: string, extraArgs: string[]) => {
   outro(`${chalk.green('✔')} Successfully committed`);
 };
 
-// Check for the presence of message templates
-const checkMessageTemplate = (extraArgs: string[]): string | false => {
-  for (const key in extraArgs) {
-    if (extraArgs[key].includes(config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER))
-      return extraArgs[key];
-  }
-  return false;
+const findMessageTemplate = (extraArgs: string[]): string | undefined => {
+  const placeholder = config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER;
+  if (!placeholder) return undefined;
+
+  return extraArgs.find((arg) => arg.includes(placeholder));
 };
 
 interface GenerateMessageParams {
@@ -262,17 +260,15 @@ const generateCommitMessageFromGitDiff = async ({
     canPrompt: !skipCommitConfirmation
   });
 
-  const messageTemplate = checkMessageTemplate(extraArgs);
-  if (
-    config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER &&
-    typeof messageTemplate === 'string'
-  ) {
-    const messageTemplateIndex = extraArgs.indexOf(messageTemplate);
-    extraArgs.splice(messageTemplateIndex, 1);
+  const messageTemplate = findMessageTemplate(extraArgs);
+  const gitArgs = extraArgs.filter((arg) => arg !== messageTemplate);
 
+  if (messageTemplate) {
+    const generatedMessage = commitMessage;
+    // A replacement function keeps `$` sequences in the message as they are.
     commitMessage = messageTemplate.replace(
       config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER,
-      commitMessage
+      () => generatedMessage
     );
   }
 
@@ -323,8 +319,8 @@ ${chalk.grey('——————————————————')}`
     return;
   }
 
-  if (userAction === 'Edit') await editAndCommit(commitMessage, extraArgs);
-  else await createCommit(commitMessage, extraArgs);
+  if (userAction === 'Edit') await editAndCommit(commitMessage, gitArgs);
+  else await createCommit(commitMessage, gitArgs);
 
   if (skipCommitConfirmation) return;
 

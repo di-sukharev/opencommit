@@ -439,11 +439,11 @@ In our codebase, the implementation of this feature can be found in the followin
 ```javascript
 commitMessage = messageTemplate.replace(
   config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER,
-  commitMessage
+  () => generatedMessage
 );
 ```
 
-This line is responsible for replacing the placeholder in the `messageTemplate` with the actual `commitMessage`.
+This line is responsible for replacing the placeholder in the `messageTemplate` with the generated message.
 
 #### Usage
 
