@@ -9,6 +9,7 @@ import { join as pathJoin, resolve as pathResolve } from 'path';
 import { COMMANDS } from './ENUMS';
 import { TEST_MOCK_TYPES } from '../engine/testAi';
 import { getI18nLocal, i18n } from '../i18n';
+import { omitUndefined } from '../utils/omitUndefined';
 import {
   getRemovedProvider,
   getRemovedProviderMessage,
@@ -1118,7 +1119,8 @@ export const updateGlobalConfig = (
   const config = replacesRemovedProvider
     ? globalConfig
     : getProviderConfigFallback(globalConfig, changes.OCO_AI_PROVIDER);
-  setGlobalConfig({ ...config, ...changes }, configPath);
+  // An undefined change removes the key. ini would save the text "undefined".
+  setGlobalConfig(omitUndefined({ ...config, ...changes }), configPath);
 };
 
 let sessionApiKey:

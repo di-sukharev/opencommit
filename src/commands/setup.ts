@@ -507,6 +507,13 @@ export async function runSetup(): Promise<boolean> {
     };
   }
 
+  // Some flows ask for no URL. Then clear the saved endpoint, because it can
+  // belong to another service, which must not get the new key.
+  if (!config.OCO_API_URL) {
+    config.OCO_API_URL = undefined;
+    config.OCO_API_CUSTOM_HEADERS = undefined;
+  }
+
   updateGlobalConfig(config);
   if (getProviderConfigRequirement(provider) === 'apiKey') {
     useApiKeyForCurrentRun(
