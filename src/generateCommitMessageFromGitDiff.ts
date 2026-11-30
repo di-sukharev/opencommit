@@ -313,6 +313,88 @@ async function getMessageTasksByChangesInFile(
 const getLinesWithEndings = (content: string): string[] =>
   content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
+const isChangedLine = (line: string): boolean => /^[+-]/.test(line);
+
+// Each group has one changed line and the unchanged lines before it. The last
+// group also has the unchanged lines after it. A "\\ No newline" marker stays
+// with the line that it describes.
+const getChangeGroups = (diff: string): string[] => {
+  const groups: string[] = [];
+  let group = '';
+  let hasChange = false;
+
+  for (const line of getLinesWithEndings(diff)) {
+    if (hasChange && !line.startsWith('\\')) {
+      groups.push(group);
+      group = '';
+      hasChange = false;
+    }
+
+    group += line;
+    hasChange ||= isChangedLine(line);
+  }
+
+  if (!hasChange && groups.length > 0) group = groups.pop() + group;
+
+  return [...groups, group];
+};
+
+const takeLines = async (
+  lines: string[],
+  maxTokens: number
+): Promise<string[]> => {
+  let tokens = 0;
+
+  for (const [index, line] of lines.entries()) {
+    tokens += await tokenCountAsync(line);
+    if (tokens > maxTokens) return lines.slice(0, index);
+  }
+
+  return lines;
+};
+
+// Splits the changed line of a group. Each part keeps the marker of the line.
+// The nearest unchanged lines stay if they leave half of the space or more.
+async function splitChangeGroup(
+  group: string,
+  maxTokens: number
+): Promise<string[]> {
+  const lines = getLinesWithEndings(group);
+  const changeIndex = lines.findIndex(isChangedLine);
+  if (changeIndex === -1) return splitByTokenLimit(group, maxTokens);
+
+  const availableTokens = maxTokens - TOKEN_BOUNDARY_RESERVE;
+  const maxContextTokens = availableTokens / 4;
+  const linesBefore = lines.slice(0, changeIndex).reverse();
+  const linesAfter = lines.slice(changeIndex + 1);
+  const before = (await takeLines(linesBefore, maxContextTokens))
+    .reverse()
+    .join('');
+  const after = (await takeLines(linesAfter, maxContextTokens)).join('');
+
+  const [, marker, content, lineEnd] = lines[changeIndex].match(
+    /^([+-])([^\n]*)(\n?)$/
+  )!;
+  const contextTokens = await tokenCountAsync(
+    before + marker + lineEnd + after
+  );
+  const maxContentTokens = availableTokens - contextTokens;
+
+  if (maxContentTokens <= 0) {
+    throw new Error(GenerateCommitMessageErrorEnum.outputTokensTooHigh);
+  }
+
+  // An empty changed line has no content to split.
+  const contentParts = content
+    ? await splitByTokenLimit(content, maxContentTokens)
+    : [content];
+  const parts = contentParts.map((part) => marker + part + lineEnd);
+  parts[0] = before + parts[0];
+  parts[parts.length - 1] += after;
+
+  return parts;
+}
+
 async function splitDiff(
   diff: string,
   prefix: string,
@@ -329,20 +411,15 @@ async function splitDiff(
     throw new Error(GenerateCommitMessageErrorEnum.outputTokensTooHigh);
   }
 
-  const lineChunks = await mergeDiffs(getLinesWithEndings(diff), maxDiffTokens);
+  const chunks = await mergeDiffs(getChangeGroups(diff), maxDiffTokens);
   const splitDiffs: string[] = [];
 
-  for (const lineChunk of lineChunks) {
-    if ((await tokenCountAsync(lineChunk)) <= maxDiffTokens) {
-      splitDiffs.push(prefix + lineChunk);
-      continue;
-    }
-
-    const oversizedLineChunks = await splitByTokenLimit(
-      lineChunk,
-      maxDiffTokens
-    );
-    splitDiffs.push(...oversizedLineChunks.map((chunk) => prefix + chunk));
+  for (const chunk of chunks) {
+    const parts =
+      (await tokenCountAsync(chunk)) <= maxDiffTokens
+        ? [chunk]
+        : await splitChangeGroup(chunk, maxDiffTokens);
+    splitDiffs.push(...parts.map((part) => prefix + part));
   }
 
   return splitDiffs;
