@@ -19,15 +19,27 @@ import {
 } from './commands/setup';
 import { modelsCommand } from './commands/models';
 import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
+import { getGitErrorOutput } from './utils/git';
+import {
+  getProviderConfigRequirement,
+  getRemovedProviderMessage
+} from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
-import { getRemovedProviderMessage } from './utils/provider';
-import { stripOcoFlags } from './utils/stripOcoFlags';
+import { hideGitValues, stripOcoFlags } from './utils/stripOcoFlags';
 
 const config = getConfig();
 setupProxy(config.OCO_PROXY);
 
 const rawArgv = process.argv.slice(2);
 const extraArgs = stripOcoFlags(rawArgv);
+
+const isSetupRequired = () => {
+  const { OCO_AI_PROVIDER, OCO_API_KEY } = getConfig();
+  const isApiKeyMissing =
+    getProviderConfigRequirement(OCO_AI_PROVIDER) === 'apiKey' && !OCO_API_KEY;
+
+  return isApiKeyMissing || isFirstRun();
+};
 
 cli(
   {
@@ -81,6 +93,14 @@ cli(
     await runMigrations();
     await checkIsLatestVersion();
 
+    // `--yes` never prompts, so it cannot run the setup
+    if (flags.yes && isSetupRequired()) {
+      outro(
+        `${chalk.red('✖')} OpenCommit is not configured. Run \`oco setup\` before \`oco --yes\``
+      );
+      process.exit(1);
+    }
+
     // Check for first run and trigger setup wizard
     if (isFirstRun()) {
       const setupComplete = await runSetup();
@@ -95,7 +115,12 @@ cli(
       process.exit(1);
     }
 
-    commit(extraArgs, flags.context, false, flags.fgm, flags.yes);
+    try {
+      await commit(extraArgs, flags.context, false, flags.fgm, flags.yes);
+    } catch (error) {
+      outro(`${chalk.red('✖')} ${getGitErrorOutput(error)}`);
+      process.exit(1);
+    }
   },
-  rawArgv
+  hideGitValues(rawArgv)
 );

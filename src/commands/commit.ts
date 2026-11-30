@@ -1,5 +1,4 @@
 import {
-  text,
   confirm,
   intro,
   isCancel,
@@ -17,6 +16,7 @@ import {
   getChangedFiles,
   getCurrentBranch,
   getDiff,
+  getGitErrorOutput,
   getStagedFiles,
   gitAdd
 } from '../utils/git';
@@ -51,7 +51,9 @@ const runGitPush = async (options: GitPushOptions) => {
     ? null
     : await getCurrentBranch();
 
-  return await execa('git', buildGitPushArgs(options, upstreamBranch));
+  return await execa('git', buildGitPushArgs(options, upstreamBranch), {
+    all: true
+  });
 };
 
 const displayPushUrl = (stderr: string) => {
@@ -61,13 +63,179 @@ const displayPushUrl = (stderr: string) => {
   }
 };
 
-// Check for the presence of message templates
-const checkMessageTemplate = (extraArgs: string[]): string | false => {
-  for (const key in extraArgs) {
-    if (extraArgs[key].includes(config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER))
-      return extraArgs[key];
+const exitWithGitError = (summary: string, error: unknown): never => {
+  outro(`${chalk.red('✖')} ${summary}:\n${getGitErrorOutput(error)}`);
+  process.exit(1);
+};
+
+const pushToRemote = async (remote: string, verbose: boolean) => {
+  const pushSpinner = spinner();
+  pushSpinner.start(`Running 'git push ${remote}'`);
+
+  try {
+    const { stdout, stderr } = await runGitPush({
+      mode: 'remote',
+      remote,
+      verbose
+    });
+
+    pushSpinner.stop(
+      `${chalk.green('✔')} Successfully pushed all commits to ${remote}`
+    );
+
+    if (stdout) outro(stdout);
+    displayPushUrl(stderr);
+  } catch (error) {
+    pushSpinner.stop(`${chalk.red('✖')} Failed to push to ${remote}`);
+    throw error;
   }
-  return false;
+};
+
+const offerPush = async () => {
+  // user isn't pushing, return early
+  if (config.OCO_GITPUSH === false) return;
+
+  if (!(await getCurrentBranch())) {
+    outro('HEAD is detached, so there is no branch to push');
+    return;
+  }
+
+  const remotes = await getGitRemotes();
+
+  if (!remotes.length) {
+    const { stdout, stderr } = await runGitPush({
+      mode: 'default',
+      fallbackRemote: 'origin'
+    });
+    if (stdout) outro(stdout);
+    displayPushUrl(stderr);
+    return;
+  }
+
+  if (remotes.length === 1) {
+    const isPushConfirmedByUser = await confirm({
+      message: 'Do you want to run `git push`?'
+    });
+
+    if (isCancel(isPushConfirmedByUser)) process.exit(1);
+
+    if (isPushConfirmedByUser) await pushToRemote(remotes[0], true);
+    else outro('`git push` aborted');
+    return;
+  }
+
+  const skipOption = `don't push`;
+  const selectedRemote = (await select({
+    message: 'Choose a remote to push to',
+    options: [...remotes, skipOption].map((remote) => ({
+      value: remote,
+      label: remote
+    }))
+  })) as string;
+
+  if (isCancel(selectedRemote)) process.exit(1);
+
+  if (selectedRemote !== skipOption) await pushToRemote(selectedRemote, false);
+};
+
+const createCommit = async (commitMessage: string, extraArgs: string[]) => {
+  const committingChangesSpinner = spinner();
+  committingChangesSpinner.start('Committing the changes');
+
+  try {
+    const { stdout } = await execa(
+      'git',
+      ['commit', '-m', commitMessage, ...extraArgs],
+      { all: true }
+    );
+    committingChangesSpinner.stop(`${chalk.green('✔')} Successfully committed`);
+
+    outro(stdout);
+  } catch (error) {
+    committingChangesSpinner.stop(`${chalk.red('✖')} Failed to commit`);
+    exitWithGitError('git commit failed', error);
+  }
+};
+
+// Git opens its own editor with only the message. The scissors cleanup keeps
+// lines that start with the comment character. Without the status, git adds no
+// help text, and the text that a hook appends stays in the message.
+const editAndCommit = async (commitMessage: string, extraArgs: string[]) => {
+  // Like git, ignore the interrupts that some editors send.
+  const ignoreInterrupt = () => {};
+  process.on('SIGINT', ignoreInterrupt);
+
+  try {
+    await execa(
+      'git',
+      [
+        'commit',
+        '-m',
+        commitMessage,
+        '--edit',
+        '--cleanup=scissors',
+        '--no-status',
+        ...extraArgs.filter((arg) => arg !== '--no-edit')
+      ],
+      { stdio: 'inherit' }
+    );
+  } catch (error) {
+    exitWithGitError('Nothing was committed', error);
+  } finally {
+    process.off('SIGINT', ignoreInterrupt);
+  }
+
+  outro(`${chalk.green('✔')} Successfully committed`);
+};
+
+const findMessageTemplate = (extraArgs: string[]): string | undefined => {
+  const placeholder = config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER;
+  if (!placeholder) return undefined;
+
+  return extraArgs.find((arg) => arg.includes(placeholder));
+};
+
+interface GenerateMessageParams {
+  diff: string;
+  context: string;
+  fullGitMojiSpec: boolean;
+  canPrompt: boolean;
+}
+
+const generateMessage = async ({
+  diff,
+  context,
+  fullGitMojiSpec,
+  canPrompt
+}: GenerateMessageParams): Promise<string> => {
+  const commitGenerationSpinner = spinner();
+  commitGenerationSpinner.start('Generating the commit message');
+
+  try {
+    const commitMessage = await generateCommitMessageByDiff(
+      diff,
+      fullGitMojiSpec,
+      context,
+      canPrompt
+    );
+
+    commitGenerationSpinner.stop('📝 Commit message generated');
+
+    return commitMessage;
+  } catch (error) {
+    commitGenerationSpinner.stop(
+      `${chalk.red('✖')} Failed to generate the commit message`
+    );
+
+    const errorConfig = getConfig();
+    const provider = errorConfig.OCO_AI_PROVIDER || 'openai';
+    const formatted = formatUserFriendlyError(error, provider, {
+      baseURL: errorConfig.OCO_API_URL
+    });
+    outro(printFormattedError(formatted));
+
+    process.exit(1);
+  }
 };
 
 interface GenerateCommitMessageFromGitDiffParams {
@@ -85,195 +253,80 @@ const generateCommitMessageFromGitDiff = async ({
   fullGitMojiSpec = false,
   skipCommitConfirmation = false
 }: GenerateCommitMessageFromGitDiffParams): Promise<void> => {
-  const commitGenerationSpinner = spinner();
-  commitGenerationSpinner.start('Generating the commit message');
+  let commitMessage = await generateMessage({
+    diff,
+    context,
+    fullGitMojiSpec,
+    canPrompt: !skipCommitConfirmation
+  });
 
-  try {
-    let commitMessage = await generateCommitMessageByDiff(
-      diff,
-      fullGitMojiSpec,
-      context
+  const messageTemplate = findMessageTemplate(extraArgs);
+  const gitArgs = extraArgs.filter((arg) => arg !== messageTemplate);
+
+  if (messageTemplate) {
+    const generatedMessage = commitMessage;
+    // A replacement function keeps `$` sequences in the message as they are.
+    commitMessage = messageTemplate.replace(
+      config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER,
+      () => generatedMessage
     );
+  }
 
-    const messageTemplate = checkMessageTemplate(extraArgs);
-    if (
-      config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER &&
-      typeof messageTemplate === 'string'
-    ) {
-      const messageTemplateIndex = extraArgs.indexOf(messageTemplate);
-      extraArgs.splice(messageTemplateIndex, 1);
+  if (config.OCO_TICKET_FROM_BRANCH) {
+    commitMessage = addTicketReference(
+      commitMessage,
+      await getCurrentBranch(),
+      { oneLine: config.OCO_ONE_LINE_COMMIT }
+    );
+  }
 
-      commitMessage = messageTemplate.replace(
-        config.OCO_MESSAGE_TEMPLATE_PLACEHOLDER,
-        commitMessage
-      );
-    }
-
-    if (config.OCO_TICKET_FROM_BRANCH) {
-      commitMessage = addTicketReference(
-        commitMessage,
-        await getCurrentBranch(),
-        { oneLine: config.OCO_ONE_LINE_COMMIT }
-      );
-    }
-
-    commitGenerationSpinner.stop('📝 Commit message generated');
-
-    outro(
-      `Generated commit message:
+  outro(
+    `Generated commit message:
 ${chalk.grey('——————————————————')}
 ${commitMessage}
 ${chalk.grey('——————————————————')}`
-    );
+  );
 
-    const userAction = skipCommitConfirmation
-      ? 'Yes'
-      : await select({
-          message: 'Confirm the commit message?',
-          options: [
-            { value: 'Yes', label: 'Yes' },
-            { value: 'No', label: 'No' },
-            { value: 'Edit', label: 'Edit' }
-          ]
-        });
-
-    if (isCancel(userAction)) process.exit(1);
-
-    if (userAction === 'Edit') {
-      const textResponse = await text({
-        message: 'Please edit the commit message: (press Enter to continue)',
-        initialValue: commitMessage
+  const userAction = skipCommitConfirmation
+    ? 'Yes'
+    : await select({
+        message: 'Confirm the commit message?',
+        options: [
+          { value: 'Yes', label: 'Yes' },
+          { value: 'No', label: 'No' },
+          { value: 'Edit', label: 'Edit' }
+        ]
       });
 
-      if (isCancel(textResponse)) process.exit(1);
+  if (isCancel(userAction)) process.exit(1);
 
-      commitMessage = textResponse.toString();
-    }
-
-    if (userAction === 'Yes' || userAction === 'Edit') {
-      const committingChangesSpinner = spinner();
-      committingChangesSpinner.start('Committing the changes');
-      const { stdout } = await execa('git', [
-        'commit',
-        '-m',
-        commitMessage,
-        ...extraArgs
-      ]);
-      committingChangesSpinner.stop(
-        `${chalk.green('✔')} Successfully committed`
-      );
-
-      outro(stdout);
-
-      const remotes = await getGitRemotes();
-
-      // user isn't pushing, return early
-      if (config.OCO_GITPUSH === false) return;
-
-      if (!remotes.length) {
-        const { stdout, stderr } = await runGitPush({
-          mode: 'default',
-          fallbackRemote: 'origin'
-        });
-        if (stdout) outro(stdout);
-        displayPushUrl(stderr);
-        process.exit(0);
-      }
-
-      if (remotes.length === 1) {
-        const isPushConfirmedByUser = await confirm({
-          message: 'Do you want to run `git push`?'
-        });
-
-        if (isCancel(isPushConfirmedByUser)) process.exit(1);
-
-        if (isPushConfirmedByUser) {
-          const pushSpinner = spinner();
-
-          pushSpinner.start(`Running 'git push ${remotes[0]}'`);
-
-          const { stdout, stderr } = await runGitPush({
-            mode: 'remote',
-            remote: remotes[0],
-            verbose: true
-          });
-
-          pushSpinner.stop(
-            `${chalk.green('✔')} Successfully pushed all commits to ${
-              remotes[0]
-            }`
-          );
-
-          if (stdout) outro(stdout);
-          displayPushUrl(stderr);
-        } else {
-          outro('`git push` aborted');
-          process.exit(0);
-        }
-      } else {
-        const skipOption = `don't push`;
-        const selectedRemote = (await select({
-          message: 'Choose a remote to push to',
-          options: [...remotes, skipOption].map((remote) => ({
-            value: remote,
-            label: remote
-          }))
-        })) as string;
-
-        if (isCancel(selectedRemote)) process.exit(1);
-
-        if (selectedRemote !== skipOption) {
-          const pushSpinner = spinner();
-
-          pushSpinner.start(`Running 'git push ${selectedRemote}'`);
-
-          const { stdout, stderr } = await runGitPush({
-            mode: 'remote',
-            remote: selectedRemote,
-            verbose: false
-          });
-
-          if (stdout) outro(stdout);
-
-          pushSpinner.stop(
-            `${chalk.green(
-              '✔'
-            )} successfully pushed all commits to ${selectedRemote}`
-          );
-
-          displayPushUrl(stderr);
-        }
-      }
-    } else {
-      const regenerateMessage = await confirm({
-        message: 'Do you want to regenerate the message?'
-      });
-
-      if (isCancel(regenerateMessage)) process.exit(1);
-
-      if (regenerateMessage) {
-        await generateCommitMessageFromGitDiff({
-          diff,
-          extraArgs,
-          context,
-          fullGitMojiSpec,
-          skipCommitConfirmation
-        });
-      }
-    }
-  } catch (error) {
-    commitGenerationSpinner.stop(
-      `${chalk.red('✖')} Failed to generate the commit message`
-    );
-
-    const errorConfig = getConfig();
-    const provider = errorConfig.OCO_AI_PROVIDER || 'openai';
-    const formatted = formatUserFriendlyError(error, provider, {
-      baseURL: errorConfig.OCO_API_URL
+  if (userAction === 'No') {
+    const regenerateMessage = await confirm({
+      message: 'Do you want to regenerate the message?'
     });
-    outro(printFormattedError(formatted));
 
-    process.exit(1);
+    if (isCancel(regenerateMessage)) process.exit(1);
+
+    if (regenerateMessage) {
+      await generateCommitMessageFromGitDiff({
+        diff,
+        extraArgs,
+        context,
+        fullGitMojiSpec,
+        skipCommitConfirmation
+      });
+    }
+    return;
+  }
+
+  if (userAction === 'Edit') await editAndCommit(commitMessage, gitArgs);
+  else await createCommit(commitMessage, gitArgs);
+
+  if (skipCommitConfirmation) return;
+
+  const [, pushError] = await trytm(offerPush());
+  if (pushError) {
+    exitWithGitError('The commit was created, but the push failed', pushError);
   }
 };
 
@@ -321,6 +374,13 @@ export async function commit(
   if (stagedFiles.length === 0) {
     stagedFilesSpinner.stop('No files are staged');
 
+    if (skipCommitConfirmation) {
+      outro(
+        `${chalk.red('✖')} Stage files with \`git add\` before you run \`oco --yes\``
+      );
+      process.exit(1);
+    }
+
     const isStageAllAndCommitConfirmedByUser = await confirm({
       message: 'Do you want to stage all files and generate commit message?'
     });
@@ -328,7 +388,13 @@ export async function commit(
     if (isCancel(isStageAllAndCommitConfirmedByUser)) process.exit(1);
 
     if (isStageAllAndCommitConfirmedByUser) {
-      await commit(extraArgs, context, true, fullGitMojiSpec);
+      await commit(
+        extraArgs,
+        context,
+        true,
+        fullGitMojiSpec,
+        skipCommitConfirmation
+      );
       process.exit(0);
     }
 
@@ -346,7 +412,13 @@ export async function commit(
       await gitAdd({ files });
     }
 
-    await commit(extraArgs, context, false, fullGitMojiSpec);
+    await commit(
+      extraArgs,
+      context,
+      false,
+      fullGitMojiSpec,
+      skipCommitConfirmation
+    );
     process.exit(0);
   }
 
@@ -356,20 +428,13 @@ export async function commit(
       .join('\n')}`
   );
 
-  const [, generateCommitError] = await trytm(
-    generateCommitMessageFromGitDiff({
-      diff: await getDiff({ files: stagedFiles }),
-      extraArgs,
-      context,
-      fullGitMojiSpec,
-      skipCommitConfirmation
-    })
-  );
-
-  if (generateCommitError) {
-    outro(`${chalk.red('✖')} ${generateCommitError}`);
-    process.exit(1);
-  }
+  await generateCommitMessageFromGitDiff({
+    diff: await getDiff({ files: stagedFiles }),
+    extraArgs,
+    context,
+    fullGitMojiSpec,
+    skipCommitConfirmation
+  });
 
   process.exit(0);
 }

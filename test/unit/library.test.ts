@@ -37,6 +37,37 @@ ${ADDED_LINES.join('\n')}
 const LARGE_DIFF = `diff --git a/src/values.ts b/src/values.ts
 ${LARGE_HUNK}`;
 
+const createLongLine = (name: string) =>
+  Array.from({ length: 800 }, (_, index) => `"${name}${index}":${index}`).join(
+    ','
+  );
+
+const DATA_HEADER = `diff --git a/data.json b/data.json
+--- a/data.json
++++ b/data.json
+`;
+
+const NO_NEWLINE = '\\ No newline at end of file';
+
+// Returns the lines of the hunks that start with the marker, without it. One
+// line of the diff can be in several requests, so the result is one string.
+const joinLines = (diff: string, marker: string) =>
+  diff
+    .slice(diff.startsWith(DATA_HEADER) ? DATA_HEADER.length : 0)
+    .split('\n')
+    .filter((line) => line.startsWith(marker))
+    .map((line) => line.slice(1))
+    .join('');
+
+// Requests run concurrently, so they can arrive in a different order.
+const joinSentLines = (sentDiffs: string[], diff: string, marker: string) => {
+  const expected = joinLines(diff, marker);
+  return sentDiffs
+    .map((sentDiff) => joinLines(sentDiff, marker))
+    .sort((a, b) => expected.indexOf(a) - expected.indexOf(b))
+    .join('');
+};
+
 // A small input limit makes the library split these diffs into several
 // requests.
 const SPLIT_LIMITS = { OCO_TOKENS_MAX_INPUT: 1500, OCO_TOKENS_MAX_OUTPUT: 100 };
@@ -202,6 +233,16 @@ describe('generateCommitMessage', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: DIFF });
   });
 
+  it('generates a message for a diff with special tokens', async () => {
+    const diff = DIFF.replace('7799', "'<|endoftext|><|fim_prefix|>'");
+
+    await generateCommitMessage(diff, {
+      config: { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl }
+    });
+
+    expect(requests[0].body.messages.at(-1)!.content).toBe(diff);
+  });
+
   it('does not read OCO_* environment variables', async () => {
     Object.assign(process.env, {
       OCO_API_KEY: 'env-key',
@@ -294,6 +335,76 @@ describe('generateCommitMessage', () => {
     );
     expect(sentLines).toEqual(ADDED_LINES);
   });
+
+  it.each([
+    ['one added line', `@@ -0,0 +1 @@\n+${createLongLine('new')}\n`],
+    [
+      'one added line without a newline at the end',
+      `@@ -0,0 +1 @@\n+${createLongLine('new')}\n${NO_NEWLINE}\n`
+    ],
+    [
+      'one replaced line without a newline at the end',
+      `@@ -1 +1 @@\n-${createLongLine('old')}\n${NO_NEWLINE}\n+${createLongLine('new')}\n${NO_NEWLINE}\n`
+    ],
+    [
+      'a long added line between unchanged lines',
+      `@@ -1,2 +1,3 @@\n {\n+${createLongLine('new')}\n }\n`
+    ]
+  ])('sends changed lines in every request for %s', async (_, hunk) => {
+    const diff = DATA_HEADER + hunk;
+
+    await generateCommitMessage(diff, {
+      config: {
+        OCO_API_KEY: 'library-key',
+        OCO_API_URL: apiUrl,
+        ...SPLIT_LIMITS
+      }
+    });
+
+    expect(requests.length).toBeGreaterThan(1);
+    const sentDiffs = requests.map(({ body }) => body.messages.at(-1)!.content);
+    for (const sentDiff of sentDiffs) {
+      expect(sentDiff.startsWith(DATA_HEADER)).toBe(true);
+      expect(joinLines(sentDiff, '+') + joinLines(sentDiff, '-')).not.toBe('');
+    }
+    // Every line starts with one of these markers.
+    for (const marker of ['+', '-', ' ', '@', '\\']) {
+      expect(joinSentLines(sentDiffs, diff, marker)).toBe(
+        joinLines(diff, marker)
+      );
+    }
+  });
+
+  it.each([
+    ['before', `@@ -1,2 +1,2 @@\n ${createLongLine('same')}\n-old\n+new\n`],
+    ['after', `@@ -1,2 +1,2 @@\n-old\n+new\n ${createLongLine('same')}\n`]
+  ])(
+    'sends only changed content for a short change next to a long unchanged line (%s)',
+    async (_, hunk) => {
+      await generateCommitMessage(DATA_HEADER + hunk, {
+        config: {
+          OCO_API_KEY: 'library-key',
+          OCO_API_URL: apiUrl,
+          ...SPLIT_LIMITS
+        }
+      });
+
+      const sentDiffs = requests.map(
+        ({ body }) => body.messages.at(-1)!.content
+      );
+      for (const sentDiff of sentDiffs) {
+        expect(joinLines(sentDiff, '+') + joinLines(sentDiff, '-')).not.toBe(
+          ''
+        );
+      }
+      expect(sentDiffs.map((sent) => joinLines(sent, '-')).join('')).toBe(
+        'old'
+      );
+      expect(sentDiffs.map((sent) => joinLines(sent, '+')).join('')).toBe(
+        'new'
+      );
+    }
+  );
 
   it('leaves empty chunk messages out of a split diff message', async () => {
     let responses = 0;
@@ -437,7 +548,7 @@ describe('generateCommitMessage', () => {
             ...configure()
           }
         })
-      ).rejects.toThrow('wrong version number');
+      ).rejects.toThrow('EPROTO');
 
       expect(proxy.targets).toEqual(usesProxy ? [apiHost] : []);
       expect(connections).toBe(1);

@@ -298,93 +298,6 @@ it('cli flow preserves every file marker when grouping a multi-file diff', async
   }
 });
 
-it('cli flow allows editing the generated commit message before committing', async () => {
-  const { gitDir, cleanup } = await prepareEnvironment();
-  const server = await startMockOpenAiServer(
-    'fix(cli): allow editing the generated message'
-  );
-
-  try {
-    await prepareRepo(
-      gitDir,
-      {
-        'index.ts': 'console.log("Hello World");\n'
-      },
-      { stage: true }
-    );
-
-    const oco = await runCli([], {
-      cwd: gitDir,
-      env: getMockOpenAiEnv(server.baseUrl)
-    });
-
-    expect(
-      await oco.findByText('Confirm the commit message?')
-    ).toBeInTheConsole();
-    oco.userEvent.keyboard('[ArrowDown][ArrowDown][Enter]');
-
-    expect(
-      await oco.findByText(
-        'Please edit the commit message: (press Enter to continue)'
-      )
-    ).toBeInTheConsole();
-    oco.userEvent.keyboard(' before commit[Enter]');
-
-    expect(await oco.findByText('Successfully committed')).toBeInTheConsole();
-    expect(await waitForExit(oco)).toBe(0);
-    await assertHeadCommit(
-      gitDir,
-      'fix(cli): allow editing the generated message before commit'
-    );
-  } finally {
-    await server.cleanup();
-    await cleanup();
-  }
-});
-
-it('cli flow cancels when editing the generated commit message is interrupted', async () => {
-  const { gitDir, cleanup } = await prepareEnvironment();
-  const server = await startMockOpenAiServer(
-    'fix(cli): allow editing the generated message'
-  );
-
-  try {
-    await prepareRepo(
-      gitDir,
-      {
-        'index.ts': 'console.log("Hello World");\n'
-      },
-      { stage: true }
-    );
-
-    const oco = await runCli([], {
-      cwd: gitDir,
-      env: getMockOpenAiEnv(server.baseUrl)
-    });
-
-    expect(
-      await oco.findByText('Confirm the commit message?')
-    ).toBeInTheConsole();
-    oco.userEvent.keyboard('[ArrowDown][ArrowDown][Enter]');
-
-    expect(
-      await oco.findByText(
-        'Please edit the commit message: (press Enter to continue)'
-      )
-    ).toBeInTheConsole();
-    oco.process.stdin.write('\x03');
-
-    expect(await waitForExit(oco)).toBe(1);
-    expect(
-      await oco.queryByText('Successfully committed')
-    ).not.toBeInTheConsole();
-    await assertGitStatus(gitDir, 'A  index.ts');
-  } finally {
-    await server.cleanup();
-    await cleanup();
-  }
-});
-
 it('cli flow regenerates the message when the user rejects the first suggestion', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const server = await startMockOpenAiServer(({ requestIndex }) => ({
@@ -1290,13 +1203,15 @@ it('uses a key prompted for a repository provider without saving it globally', a
       `OCO_AI_PROVIDER=deepseek\nOCO_API_URL=${server.baseUrl}\n`
     );
 
-    const oco = await runCli(['--yes'], {
+    const oco = await runCli([], {
       cwd: gitDir,
       env: { HOME: homeDir }
     });
 
     await oco.findByText('Enter your API key:');
     oco.userEvent.keyboard('test-repo-key[Enter]');
+    await oco.findByText('Confirm the commit message?');
+    oco.userEvent.keyboard('[Enter]');
 
     expect(await waitForExit(oco)).toBe(0);
     await assertHeadCommit(gitDir, message);
@@ -1326,13 +1241,15 @@ it('uses a prompted key despite a blank repository key', async () => {
     await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
     writeRepoFile(gitDir, '.env', 'OCO_API_KEY=\n');
 
-    const oco = await runCli(['--yes'], {
+    const oco = await runCli([], {
       cwd: gitDir,
       env: { HOME: homeDir }
     });
 
     await oco.findByText('Enter your API key:');
     oco.userEvent.keyboard('test-prompted-key[Enter]');
+    await oco.findByText('Confirm the commit message?');
+    oco.userEvent.keyboard('[Enter]');
 
     expect(await waitForExit(oco)).toBe(0);
     await assertHeadCommit(gitDir, message);

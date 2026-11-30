@@ -7,18 +7,13 @@ import {
   getConfig,
   setGlobalConfig,
   getGlobalConfig,
-  MODEL_LIST,
   OCO_AI_PROVIDER_ENUM,
   RECOMMENDED_MODELS
 } from './commands/config';
 import { isGroqReasoningModel } from './engine/groq';
 import { getMainCommitPrompt } from './prompts';
 import { getEngine } from './utils/engine';
-import {
-  isModelNotFoundError,
-  getSuggestedModels,
-  ModelNotFoundError
-} from './utils/errors';
+import { isModelNotFoundError, getSuggestedModels } from './utils/errors';
 import { GenerateCommitMessageErrorEnum } from './utils/generateCommitMessageErrors';
 import { mergeDiffs } from './utils/mergeDiffs';
 import { isReasoningModel } from './utils/reasoningModel';
@@ -56,7 +51,6 @@ const generateCommitMessageChatCompletionPrompt = async (
 };
 
 async function handleModelNotFoundError(
-  error: Error,
   provider: string,
   currentModel: string
 ): Promise<string | null> {
@@ -237,43 +231,32 @@ export const generateCommitMessageByDiff = async (
   diff: string,
   fullGitMojiSpec: boolean = false,
   context: string = '',
-  retryWithModel?: string
+  canPrompt: boolean = true
 ): Promise<string> => {
-  const currentConfig = getConfig();
-  const provider = currentConfig.OCO_AI_PROVIDER || 'openai';
-  const currentModel = retryWithModel || currentConfig.OCO_MODEL;
+  const config = getConfig();
 
   try {
     return await generateCommitMessageWithConfig(
       diff,
-      { ...currentConfig, OCO_MODEL: currentModel },
+      config,
       fullGitMojiSpec,
       context
     );
   } catch (error) {
     // Handle model-not-found errors with interactive recovery
-    if (isModelNotFoundError(error)) {
+    if (canPrompt && isModelNotFoundError(error)) {
       const newModel = await handleModelNotFoundError(
-        error as Error,
-        provider,
-        currentModel
+        config.OCO_AI_PROVIDER || 'openai',
+        config.OCO_MODEL
       );
 
       if (newModel) {
         console.log(chalk.cyan(`Retrying with ${newModel}...\n`));
-        // Retry with the new model by updating config temporarily
-        const existingConfig = getGlobalConfig();
-        setGlobalConfig({
-          ...existingConfig,
-          OCO_MODEL: newModel
-        } as any);
+        // The environment has the highest priority in getConfig(), so all
+        // code in this run uses the new model. The saved config stays as is.
+        process.env.OCO_MODEL = newModel;
 
-        return generateCommitMessageByDiff(
-          diff,
-          fullGitMojiSpec,
-          context,
-          newModel
-        );
+        return generateCommitMessageByDiff(diff, fullGitMojiSpec, context);
       }
     }
 
@@ -327,6 +310,88 @@ async function getMessageTasksByChangesInFile(
 const getLinesWithEndings = (content: string): string[] =>
   content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
+const isChangedLine = (line: string): boolean => /^[+-]/.test(line);
+
+// Each group has one changed line and the unchanged lines before it. The last
+// group also has the unchanged lines after it. A "\\ No newline" marker stays
+// with the line that it describes.
+const getChangeGroups = (diff: string): string[] => {
+  const groups: string[] = [];
+  let group = '';
+  let hasChange = false;
+
+  for (const line of getLinesWithEndings(diff)) {
+    if (hasChange && !line.startsWith('\\')) {
+      groups.push(group);
+      group = '';
+      hasChange = false;
+    }
+
+    group += line;
+    hasChange ||= isChangedLine(line);
+  }
+
+  if (!hasChange && groups.length > 0) group = groups.pop() + group;
+
+  return [...groups, group];
+};
+
+const takeLines = async (
+  lines: string[],
+  maxTokens: number
+): Promise<string[]> => {
+  let tokens = 0;
+
+  for (const [index, line] of lines.entries()) {
+    tokens += await tokenCountAsync(line);
+    if (tokens > maxTokens) return lines.slice(0, index);
+  }
+
+  return lines;
+};
+
+// Splits the changed line of a group. Each part keeps the marker of the line.
+// The nearest unchanged lines stay if they leave half of the space or more.
+async function splitChangeGroup(
+  group: string,
+  maxTokens: number
+): Promise<string[]> {
+  const lines = getLinesWithEndings(group);
+  const changeIndex = lines.findIndex(isChangedLine);
+  if (changeIndex === -1) return splitByTokenLimit(group, maxTokens);
+
+  const availableTokens = maxTokens - TOKEN_BOUNDARY_RESERVE;
+  const maxContextTokens = availableTokens / 4;
+  const linesBefore = lines.slice(0, changeIndex).reverse();
+  const linesAfter = lines.slice(changeIndex + 1);
+  const before = (await takeLines(linesBefore, maxContextTokens))
+    .reverse()
+    .join('');
+  const after = (await takeLines(linesAfter, maxContextTokens)).join('');
+
+  const [, marker, content, lineEnd] = lines[changeIndex].match(
+    /^([+-])([^\n]*)(\n?)$/
+  )!;
+  const contextTokens = await tokenCountAsync(
+    before + marker + lineEnd + after
+  );
+  const maxContentTokens = availableTokens - contextTokens;
+
+  if (maxContentTokens <= 0) {
+    throw new Error(GenerateCommitMessageErrorEnum.outputTokensTooHigh);
+  }
+
+  // An empty changed line has no content to split.
+  const contentParts = content
+    ? await splitByTokenLimit(content, maxContentTokens)
+    : [content];
+  const parts = contentParts.map((part) => marker + part + lineEnd);
+  parts[0] = before + parts[0];
+  parts[parts.length - 1] += after;
+
+  return parts;
+}
+
 async function splitDiff(
   diff: string,
   prefix: string,
@@ -343,20 +408,15 @@ async function splitDiff(
     throw new Error(GenerateCommitMessageErrorEnum.outputTokensTooHigh);
   }
 
-  const lineChunks = await mergeDiffs(getLinesWithEndings(diff), maxDiffTokens);
+  const chunks = await mergeDiffs(getChangeGroups(diff), maxDiffTokens);
   const splitDiffs: string[] = [];
 
-  for (const lineChunk of lineChunks) {
-    if ((await tokenCountAsync(lineChunk)) <= maxDiffTokens) {
-      splitDiffs.push(prefix + lineChunk);
-      continue;
-    }
-
-    const oversizedLineChunks = await splitByTokenLimit(
-      lineChunk,
-      maxDiffTokens
-    );
-    splitDiffs.push(...oversizedLineChunks.map((chunk) => prefix + chunk));
+  for (const chunk of chunks) {
+    const parts =
+      (await tokenCountAsync(chunk)) <= maxDiffTokens
+        ? [chunk]
+        : await splitChangeGroup(chunk, maxDiffTokens);
+    splitDiffs.push(...parts.map((part) => prefix + part));
   }
 
   return splitDiffs;
@@ -407,7 +467,3 @@ export const getCommitMessageTasksFromFileDiffs = async (
 
   return commitMessageTasks;
 };
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}

@@ -206,7 +206,6 @@ export function isInsufficientCreditsError(error: unknown): boolean {
       message.includes('balance') ||
       message.includes('billing') ||
       message.includes('payment') ||
-      message.includes('exceeded') ||
       message.includes('limit reached') ||
       message.includes('no remaining')
     ) {
