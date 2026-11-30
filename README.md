@@ -109,6 +109,27 @@ If the server is running on a different machine, set the URL accordingly:
 oco config set OCO_API_URL='http://192.168.1.10:8080'
 ```
 
+### Running locally with Rapid-MLX
+
+[Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) is a local inference server for Apple Silicon Macs with an OpenAI-compatible API.
+
+- install with `brew install rapid-mlx` (or `pip install rapid-mlx`)
+- start the server with a model on port 8000:
+
+```sh
+rapid-mlx serve qwen3.5-4b-4bit --port 8000
+```
+
+- run in your project directory:
+
+```sh
+git add <files...>
+oco config set OCO_AI_PROVIDER=openai OCO_API_URL=http://localhost:8000/v1 OCO_API_KEY=local OCO_MODEL=qwen3.5-4b-4bit
+```
+
+Rapid-MLX does not validate API keys by default. Set `OCO_API_KEY=local` for the `openai` provider.
+`oco models --refresh` lists the models that the server serves.
+
 ### Flags
 
 There are multiple optional flags that can be used with the `oco` command:
