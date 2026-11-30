@@ -30,11 +30,17 @@ const { runSetup } = await import('../../src/commands/setup');
 const configPath = join(testHome, '.opencommit');
 const envPath = join(testHome, '.env');
 
+// Setup never reaches a real provider in these tests.
+const fetch = jest.spyOn(globalThis, 'fetch');
+
 beforeEach(() => {
   jest.clearAllMocks();
+  fetch.mockRejectedValue(new Error('Unexpected request'));
+  rmSync(join(testHome, '.opencommit-models.json'), { force: true });
 });
 
 afterAll(() => {
+  fetch.mockRestore();
   rmSync(testHome, { force: true, recursive: true });
 });
 
@@ -50,12 +56,8 @@ it.each(['ollama', 'openrouter'])(
         'OCO_API_CUSTOM_HEADERS={"X-Provider":"configured"}'
       ].join('\n')
     );
-    writeFileSync(
-      join(testHome, '.opencommit-models.json'),
-      JSON.stringify({
-        timestamp: Date.now(),
-        models: { openrouter: [model] }
-      })
+    fetch.mockResolvedValueOnce(
+      Response.json({ data: [{ id: model, context_length: 1 }] })
     );
     const env = jest.replaceProperty(process, 'env', {
       ...process.env,
@@ -84,7 +86,6 @@ it.each(['ollama', 'openrouter'])(
       OCO_API_KEY: 'openrouter-test-key',
       OCO_MODEL: model
     });
-
     if (previousProvider === 'openrouter') {
       expect(savedConfig.OCO_API_URL).toBe('https://configured.example/v1');
       expect(savedConfig.OCO_API_CUSTOM_HEADERS).toBe(
