@@ -56,7 +56,7 @@ const getTextChunks = (content: string): string[] => {
 };
 
 const countTextChunk = (content: string): number =>
-  getEncoding().encode(content).length;
+  getEncoding().encode_ordinary(content).length;
 
 const yieldToEventLoop = () =>
   new Promise<void>((resolve) => setImmediate(resolve));

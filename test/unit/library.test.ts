@@ -198,6 +198,16 @@ describe('generateCommitMessage', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: DIFF });
   });
 
+  it('generates a message for a diff with special tokens', async () => {
+    const diff = DIFF.replace('7799', "'<|endoftext|><|fim_prefix|>'");
+
+    await generateCommitMessage(diff, {
+      config: { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl }
+    });
+
+    expect(requests[0].body.messages.at(-1)!.content).toBe(diff);
+  });
+
   it('does not read OCO_* environment variables', async () => {
     Object.assign(process.env, {
       OCO_API_KEY: 'env-key',
