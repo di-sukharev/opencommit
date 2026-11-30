@@ -1149,6 +1149,79 @@ it('config set keeps every = after the first one in a value', async () => {
   }
 });
 
+it('config set names the saved URL that receives a new key and how to clear it', async () => {
+  const homeDir = await prepareTempDir();
+  const env = { HOME: homeDir };
+
+  try {
+    const configPath = writeGlobalConfig(homeDir, [
+      'OCO_AI_PROVIDER=openai',
+      'OCO_API_KEY=test-old-key',
+      'OCO_API_URL=https://user:test-url-secret@gateway.example/v1?token=test-url-secret'
+    ]);
+
+    const setKey = await runCli(['config', 'set', 'OCO_API_KEY=test-new-key'], {
+      cwd: homeDir,
+      env
+    });
+    expect(await waitForExit(setKey)).toBe(0);
+    expect(setKey.getStdallStr()).toContain('https://gateway.example/v1');
+    expect(setKey.getStdallStr()).toContain(
+      'OCO_API_URL line from ~/.opencommit'
+    );
+    expect(setKey.getStdallStr()).not.toMatch(/test-new-key|test-url-secret/);
+
+    const savedConfig = readFileSync(configPath, 'utf8');
+    expect(iniParse(savedConfig)).toMatchObject({
+      OCO_API_KEY: 'test-new-key',
+      OCO_API_URL: expect.stringContaining('gateway.example')
+    });
+
+    writeFileSync(configPath, savedConfig.replace(/^OCO_API_URL=.*$/m, ''));
+    const getUrl = await runCli(['config', 'get', 'OCO_API_URL'], {
+      cwd: homeDir,
+      env
+    });
+    expect(await waitForExit(getUrl)).toBe(0);
+    expect(getUrl.getStdallStr()).toContain('OCO_API_URL=undefined');
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
+it.each([
+  {
+    name: 'the command sets the URL',
+    config: ['OCO_AI_PROVIDER=openai', 'OCO_API_URL=https://old.example/v1'],
+    args: ['OCO_API_KEY=test-new-key', 'OCO_API_URL=https://new.example/v1']
+  },
+  {
+    name: 'the command changes the provider',
+    config: ['OCO_AI_PROVIDER=openai', 'OCO_API_URL=https://old.example/v1'],
+    args: ['OCO_AI_PROVIDER=anthropic', 'OCO_API_KEY=test-new-key']
+  },
+  {
+    name: 'the provider never sends a key to the URL',
+    config: ['OCO_AI_PROVIDER=groq', 'OCO_API_URL=https://old.example/v1'],
+    args: ['OCO_API_KEY=test-new-key']
+  }
+])('config set does not name a saved URL when $name', async (testCase) => {
+  const homeDir = await prepareTempDir();
+
+  try {
+    writeGlobalConfig(homeDir, testCase.config);
+    const oco = await runCli(['config', 'set', ...testCase.args], {
+      cwd: homeDir,
+      env: { HOME: homeDir }
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(oco.getStdallStr()).not.toContain('example/v1');
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
 it('uses a key prompted for a repository provider without saving it globally', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();

@@ -11,7 +11,8 @@ import { TEST_MOCK_TYPES } from '../engine/testAi';
 import { getI18nLocal, i18n } from '../i18n';
 import {
   getRemovedProviderMessage,
-  OCO_AI_PROVIDER_ENUM
+  OCO_AI_PROVIDER_ENUM,
+  sendsApiKeyToApiUrl
 } from '../utils/provider';
 
 export { OCO_AI_PROVIDER_ENUM } from '../utils/provider';
@@ -1223,6 +1224,26 @@ export const getConfig = ({
   return cleanConfig as ConfigType;
 };
 
+/** Says which saved URL receives the key of a command that sets no URL. */
+const getKeyDestinationNotice = (
+  changes: Partial<ConfigType>,
+  { OCO_AI_PROVIDER: provider, OCO_API_URL: apiUrl }: Partial<ConfigType>
+): string | undefined => {
+  if (
+    !changes.OCO_API_KEY ||
+    changes.OCO_API_URL ||
+    !apiUrl ||
+    !URL.canParse(apiUrl) ||
+    !sendsApiKeyToApiUrl(provider)
+  ) {
+    return undefined;
+  }
+
+  // The credentials and the query of a URL can contain secrets.
+  const { origin, pathname } = new URL(apiUrl);
+  return `OpenCommit will send this key to the saved URL ${origin}${pathname}. To clear this URL, remove the OCO_API_URL line from ~/.opencommit`;
+};
+
 export const setConfig = (
   keyValues: [key: string, value: string | boolean | number | null][],
   globalConfigPath: string = defaultConfigPath
@@ -1261,6 +1282,12 @@ export const setConfig = (
   updateGlobalConfig(configToSet, globalConfigPath, config.OCO_AI_PROVIDER);
 
   outro(`${chalk.green('✔')} config successfully set`);
+
+  const keyDestinationNotice = getKeyDestinationNotice(
+    configToSet,
+    getGlobalConfig(globalConfigPath)
+  );
+  if (keyDestinationNotice) outro(keyDestinationNotice);
 };
 
 // --- HELP MESSAGE GENERATION ---

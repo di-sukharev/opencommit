@@ -42,6 +42,20 @@ export const getProviderConfigRequirement = (
 ): ProviderConfigRequirement =>
   PROVIDER_CONFIG_REQUIREMENTS[provider as OCO_AI_PROVIDER_ENUM] || 'apiKey';
 
+// The groq and openrouter engines have a fixed URL. The llamacpp and mlx
+// engines send no key.
+const PROVIDERS_WITHOUT_KEY_AT_API_URL: string[] = [
+  OCO_AI_PROVIDER_ENUM.GROQ,
+  OCO_AI_PROVIDER_ENUM.OPENROUTER,
+  OCO_AI_PROVIDER_ENUM.LLAMACPP,
+  OCO_AI_PROVIDER_ENUM.MLX
+];
+
+/** Returns whether the provider sends OCO_API_KEY to OCO_API_URL. */
+export const sendsApiKeyToApiUrl = (
+  provider: string = OCO_AI_PROVIDER_ENUM.OPENAI
+): boolean => !PROVIDERS_WITHOUT_KEY_AT_API_URL.includes(provider);
+
 // Former named providers that were only OpenAI-compatible gateways. The openai
 // provider reaches each of them through its base URL in OCO_API_URL.
 const REMOVED_PROVIDER_API_URLS = new Map([
