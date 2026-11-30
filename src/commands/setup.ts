@@ -11,7 +11,6 @@ import chalk from 'chalk';
 import { command } from 'cleye';
 import { COMMANDS } from './ENUMS';
 import {
-  CONFIG_KEYS,
   MODEL_LIST,
   OCO_AI_PROVIDER_ENUM,
   getConfig,

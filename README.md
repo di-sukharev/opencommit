@@ -54,7 +54,7 @@ Running `git add` is optional, `oco` will do it for you.
 You can also run it with local model through ollama:
 
 - install and start ollama
-- run `ollama run mistral` (do this only once, to pull model)
+- run `ollama pull llama3:8b` (only once)
 - run (in your project directory):
 
 ```sh
@@ -62,14 +62,14 @@ git add <files...>
 oco config set OCO_AI_PROVIDER='ollama' OCO_MODEL='llama3:8b'
 ```
 
-Default model is `mistral`.
+OpenCommit has no default model for Ollama. Set `OCO_MODEL` to a model that you pulled.
 
 If you have ollama that is set up in docker/ on another machine with GPUs (not locally), you can change the default endpoint url.
 
 You can do so by setting the `OCO_API_URL` environment variable as follows:
 
 ```sh
-oco config set OCO_API_URL='http://192.168.1.10:11434/api/chat'
+oco config set OCO_API_URL='http://192.168.1.10:11434'
 ```
 
 where 192.168.1.10 is example of endpoint URL, where you have ollama set up.
@@ -152,7 +152,7 @@ Create a `.env` file and add OpenCommit config variables there like this:
 OCO_AI_PROVIDER=<openai (default), anthropic, azure, ollama, llamacpp, mlx, gemini, flowise, groq, mistral, deepseek, minimax, openrouter>
 OCO_API_KEY=<your OpenAI API token> // or other LLM provider API token
 OCO_API_URL=<may be used to set proxy path to OpenAI api>
-OCO_API_CUSTOM_HEADERS=<JSON string of custom HTTP headers to include in API requests>
+OCO_API_CUSTOM_HEADERS=<JSON string of custom HTTP headers for openai, groq, deepseek, minimax, ollama and llamacpp>
 OCO_TOKENS_MAX_INPUT=<max model token limit (default: 4096)>
 OCO_TOKENS_MAX_OUTPUT=<max response tokens (default: 500)>
 OCO_REASONING=<override reasoning-model auto-detection with true or false; omitted by default>
@@ -175,7 +175,7 @@ When you switch providers, set the new provider's API key, model, and any requir
 
 ### Global config for all repos
 
-Local config still has more priority than Global config, but you may set `OCO_MODEL` and `OCO_LOCALE` globally and set local configs for `OCO_EMOJI` and `OCO_DESCRIPTION` per repo which is more convenient.
+Local config still has more priority than Global config, but you may set `OCO_MODEL` and `OCO_LANGUAGE` globally and set local configs for `OCO_EMOJI` and `OCO_DESCRIPTION` per repo which is more convenient.
 
 Simply set any of the variables above like this:
 
@@ -230,7 +230,7 @@ Other config options are behaving the same.
 
 ### Output WHY the changes were done (WIP)
 
-You can set the `OCO_WHY` config to `true` to have OpenCommit output a short description of WHY the changes were done after the commit message. Default is `false`.
+You can set the `OCO_WHY` config to `true` to have OpenCommit describe WHY the changes were done. Default is `false`. This option works only with the `@commitlint` prompt module.
 
 To make this perform accurate we must store 'what files do' in some kind of an index or embedding and perform a lookup (kinda RAG) for the accurate git commit message. If you feel like building this comment on this ticket https://github.com/di-sukharev/opencommit/issues/398 and let's go from there together.
 
@@ -410,7 +410,7 @@ git commit -m "${generatedMessage}" --no-verify
 To include a message in the generated message, you can utilize the template function, for instance:
 
 ```sh
-oco '#205: $msg’
+oco '#205: $msg'
 ```
 
 > opencommit examines placeholders in the parameters, allowing you to append additional information before and after the placeholders, such as the relevant Issue or Pull Request. Similarly, you have the option to customize the OCO_MESSAGE_TEMPLATE_PLACEHOLDER configuration item, for example, simplifying it to $m!"
@@ -436,7 +436,7 @@ This line is responsible for replacing the placeholder in the `messageTemplate` 
 
 #### Usage
 
-For instance, using the command `oco '$msg #205’`, users can leverage this feature. The provided code represents the backend mechanics of such commands, ensuring that the placeholder is replaced with the appropriate commit message.
+For instance, using the command `oco '$msg #205'`, users can leverage this feature. The provided code represents the backend mechanics of such commands, ensuring that the placeholder is replaced with the appropriate commit message.
 
 #### Committing with the Message
 
@@ -615,7 +615,7 @@ const message = await generateCommitMessage(diff, {
 });
 ```
 
-The `config` keys are the same as the [configuration](#configuration) keys of the CLI. Keys that you omit get the CLI default values. The library does not read `~/.opencommit`, `.env` or `OCO_*` environment variables, and it does not prompt or commit. The library always uses the `conventional-commit` prompt module. Errors from the provider are thrown to the caller.
+The `config` keys are the [configuration](#configuration) keys of the CLI that set the provider, the model and the message format. Keys that you omit get the CLI default values. The library does not read `~/.opencommit`, `.env` or `OCO_*` environment variables, and it does not prompt or commit. The library always uses the `conventional-commit` prompt module. Errors from the provider are thrown to the caller.
 
 [`OCO_PROXY`](#use-with-proxy) applies only to the requests to the AI provider. The library does not change the global proxy settings of your process. The library throws an error if you set `OCO_PROXY` with the `gemini` provider.
 

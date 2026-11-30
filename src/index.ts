@@ -12,8 +12,8 @@ import { omitUndefined } from './utils/omitUndefined';
 // in this file and give exported functions explicit types.
 
 /**
- * Settings for the library. The keys and values are the same as the `OCO_*`
- * settings of the CLI. Keys that you omit get the CLI default values.
+ * Settings for the library. Each key works like the same `OCO_*` setting of
+ * the CLI. Keys that you omit get the CLI default values.
  */
 export interface OpenCommitConfig {
   OCO_AI_PROVIDER?: string;

@@ -849,29 +849,6 @@ export type ConfigType = {
 export const defaultConfigPath = pathJoin(homedir(), '.opencommit');
 export const defaultEnvPath = pathResolve(process.cwd(), '.env');
 
-const assertConfigsAreValid = (config: Record<string, any>) => {
-  for (const [key, value] of Object.entries(config)) {
-    if (!value) continue;
-
-    if (typeof value === 'string' && ['null', 'undefined'].includes(value)) {
-      config[key] = undefined;
-      continue;
-    }
-
-    try {
-      const validate = configValidators[key as CONFIG_KEYS];
-      validate(value, config);
-    } catch (error) {
-      outro(`Unknown '${key}' config option or missing validator.`);
-      outro(
-        `Manually fix the '.env' file or global '~/.opencommit' config file.`
-      );
-
-      process.exit(1);
-    }
-  }
-};
-
 enum OCO_PROMPT_MODULE_ENUM {
   CONVENTIONAL_COMMIT = 'conventional-commit',
   COMMITLINT = '@commitlint'
@@ -898,11 +875,6 @@ export const DEFAULT_CONFIG = {
   OCO_GITPUSH: true, // todo: deprecate
   OCO_HOOK_AUTO_UNCOMMENT: false
   // OCO_REASONING: is intentionally omitted to default to 'undefined' and preserve auto-detection.
-};
-
-const initGlobalConfig = (configPath: string = defaultConfigPath) => {
-  writeFileSync(configPath, iniStringify(DEFAULT_CONFIG), 'utf8');
-  return DEFAULT_CONFIG;
 };
 
 const parseConfigVarValue = (value?: any) => {
