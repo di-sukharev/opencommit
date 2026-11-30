@@ -7,7 +7,11 @@ import { cli } from 'cleye';
 import packageJSON from '../package.json' with { type: 'json' };
 import { commit } from './commands/commit';
 import { commitlintConfigCommand } from './commands/commitlint';
-import { configCommand, getConfig } from './commands/config';
+import {
+  configCommand,
+  getConfig,
+  restrictGlobalConfigAccess
+} from './commands/config';
 import { hookCommand, isHookCalled } from './commands/githook.js';
 import { prepareCommitMessageHook } from './commands/prepare-commit-msg-hook';
 import { setupProxy } from './utils/proxy';
@@ -22,11 +26,12 @@ import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
 import { getGitErrorOutput } from './utils/git';
 import {
   getProviderConfigRequirement,
-  getRemovedProviderMessage
+  getProviderError
 } from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
 import { hideGitValues, stripOcoFlags } from './utils/stripOcoFlags';
 
+restrictGlobalConfigAccess();
 const config = getConfig();
 setupProxy(config.OCO_PROXY);
 
@@ -81,12 +86,12 @@ cli(
     }
 
     // Migrations replace a removed provider only in the global config. Without
-    // it, getConfig returns the provider of the shell or repository .env file.
-    const removedProviderMessage = getRemovedProviderMessage(
+    // it, getConfig returns the provider of the shell.
+    const providerError = getProviderError(
       getConfig({ globalPath: '' }).OCO_AI_PROVIDER
     );
-    if (removedProviderMessage) {
-      outro(`${chalk.red('✖')} ${removedProviderMessage}`);
+    if (providerError) {
+      outro(`${chalk.red('✖')} ${providerError}`);
       process.exit(1);
     }
 

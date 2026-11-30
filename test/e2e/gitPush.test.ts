@@ -1,3 +1,4 @@
+import { resolve } from 'path';
 import 'cli-testing-library/extend-expect';
 import {
   assertHeadCommit,
@@ -8,6 +9,7 @@ import {
   prepareRepo,
   remoteBranchExists,
   runCli,
+  runGit,
   startMockOpenAiServer,
   waitForExit
 } from './utils';
@@ -51,10 +53,10 @@ describe('cli flow to push git branch', () => {
     }
   });
 
-  it('fails after committing when push is enabled but there is no remote', async () => {
+  it('keeps the commit local when there is no remote', async () => {
     const { gitDir, cleanup } = await prepareEnvironment({ remotes: 0 });
     const server = await startMockOpenAiServer(
-      'fix(push): commit even when the push later fails'
+      'fix(push): keep the commit local'
     );
 
     try {
@@ -65,6 +67,8 @@ describe('cli flow to push git branch', () => {
         },
         { stage: true }
       );
+      // Without a remote, git reads the name as a path to a repository.
+      await runGit(['init', '--bare', 'origin'], gitDir);
 
       const oco = await runCli([], {
         cwd: gitDir,
@@ -78,11 +82,14 @@ describe('cli flow to push git branch', () => {
       ).toBeInTheConsole();
       oco.userEvent.keyboard('[Enter]');
 
-      expect(await waitForExit(oco)).toBe(1);
-      await assertHeadCommit(
-        gitDir,
-        'fix(push): commit even when the push later fails'
-      );
+      expect(await waitForExit(oco)).toBe(0);
+      await assertHeadCommit(gitDir, 'fix(push): keep the commit local');
+      expect(
+        await remoteBranchExists(
+          resolve(gitDir, 'origin'),
+          await getCurrentBranchName(gitDir)
+        )
+      ).toBe(false);
     } finally {
       await server.cleanup();
       await cleanup();

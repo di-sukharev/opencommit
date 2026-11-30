@@ -139,6 +139,10 @@ const ADJUSTMENT_FACTOR = 20;
 const MAX_CONCURRENT_GENERATIONS = 3;
 type CommitMessage = string | null | undefined;
 
+// A message can contain terminal commands, such as escape sequences.
+const removeControlCharacters = (message: string): string =>
+  message.replace(/[^\P{Cc}\n\t]/gu, '');
+
 /**
  * Generates a commit message for `diff` with an already resolved config.
  * Errors go to the caller. Interactive recovery stays in
@@ -221,6 +225,7 @@ export const generateCommitMessageWithConfig = async (
     commitMessage = await getEngine(config).generateCommitMessage(messages);
   }
 
+  commitMessage = removeControlCharacters(commitMessage ?? '');
   if (!commitMessage)
     throw new Error(GenerateCommitMessageErrorEnum.emptyMessage);
 

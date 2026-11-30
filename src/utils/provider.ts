@@ -40,7 +40,9 @@ const PROVIDER_CONFIG_REQUIREMENTS: Record<
 export const getProviderConfigRequirement = (
   provider: string = OCO_AI_PROVIDER_ENUM.OPENAI
 ): ProviderConfigRequirement =>
-  PROVIDER_CONFIG_REQUIREMENTS[provider as OCO_AI_PROVIDER_ENUM] || 'apiKey';
+  Object.hasOwn(PROVIDER_CONFIG_REQUIREMENTS, provider)
+    ? PROVIDER_CONFIG_REQUIREMENTS[provider as OCO_AI_PROVIDER_ENUM]
+    : 'apiKey';
 
 // The groq and openrouter engines have a fixed URL. The llamacpp and mlx
 // engines send no key.
@@ -127,5 +129,18 @@ export const getRemovedProviderMessage = (
   return (
     removedProvider &&
     `${provider} was removed. Set OCO_AI_PROVIDER=openai and OCO_API_URL=${removedProvider.apiUrl} to use its OpenAI-compatible API. If OCO_MODEL is not set, also set OCO_MODEL=${removedProvider.defaultModel} to keep its default model`
+  );
+};
+
+/** Returns why the provider cannot be used, or undefined. */
+export const getProviderError = (
+  provider: string = OCO_AI_PROVIDER_ENUM.OPENAI
+): string | undefined => {
+  const supportedProviders: string[] = Object.values(OCO_AI_PROVIDER_ENUM);
+  if (supportedProviders.includes(provider)) return undefined;
+
+  return (
+    getRemovedProviderMessage(provider) ??
+    `OCO_AI_PROVIDER "${provider}" is not supported. Supported providers: ${supportedProviders.join(', ')}.`
   );
 };

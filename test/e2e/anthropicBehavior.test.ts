@@ -11,8 +11,7 @@ import {
   seedMigrations,
   startMockAnthropicServer,
   waitForExit,
-  writeGlobalConfig,
-  writeRepoFile
+  writeGlobalConfig
 } from './utils';
 
 const getAnthropicEnv = (
@@ -30,7 +29,7 @@ const getAnthropicEnv = (
   OCO_GITPUSH: 'false'
 });
 
-it('uses saved legacy Anthropic transport when a repository selects Anthropic', async () => {
+it('uses saved legacy Anthropic transport when the shell selects Anthropic', async () => {
   const { tempDir, gitDir, cleanup } = await prepareEnvironment({ remotes: 0 });
   const message = 'fix(anthropic): use the saved API settings';
   const server = await startMockAnthropicServer({
@@ -49,11 +48,10 @@ it('uses saved legacy Anthropic transport when a repository selects Anthropic', 
     ]);
     const savedConfig = readFileSync(configPath, 'utf8');
     await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
-    writeRepoFile(gitDir, '.env', 'OCO_AI_PROVIDER=anthropic\n');
 
     const oco = await runCli(['--yes'], {
       cwd: gitDir,
-      env: { HOME: tempDir }
+      env: { HOME: tempDir, OCO_AI_PROVIDER: 'anthropic' }
     });
 
     expect(await waitForExit(oco)).toBe(0);

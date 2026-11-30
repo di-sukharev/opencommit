@@ -15,16 +15,26 @@ import { DeepseekEngine } from '../engine/deepseek';
 import { MiniMaxEngine } from '../engine/minimax';
 import { OpenRouterEngine } from '../engine/openrouter';
 import { parseCustomHeaders } from './customHeaders';
-import { getRemovedProviderMessage } from './provider';
+import { ApiKeyMissingError } from './errors';
+import { getProviderConfigRequirement, getProviderError } from './provider';
 import { resolveProxy } from './proxy';
 
 export function getEngine(config = getConfig()): AiEngine {
-  const provider = config.OCO_AI_PROVIDER;
+  const provider = config.OCO_AI_PROVIDER || OCO_AI_PROVIDER_ENUM.OPENAI;
 
-  // Without this check the OpenAI fallback below would send the gateway key to
-  // api.openai.com, for example from the git hook before migrations run.
-  const removedProviderMessage = getRemovedProviderMessage(provider);
-  if (removedProviderMessage) throw new Error(removedProviderMessage);
+  // Without this check the OpenAI fallback below would send the diff and the
+  // key of another service to api.openai.com.
+  const providerError = getProviderError(provider);
+  if (providerError) throw new Error(providerError);
+
+  // Without a key, the provider SDKs send a key from their own environment
+  // variables, also to a custom OCO_API_URL.
+  if (
+    getProviderConfigRequirement(provider) === 'apiKey' &&
+    !String(config.OCO_API_KEY ?? '').trim()
+  ) {
+    throw new ApiKeyMissingError(provider);
+  }
 
   const customHeaders = parseCustomHeaders(config.OCO_API_CUSTOM_HEADERS);
   const resolvedProxy = resolveProxy(config.OCO_PROXY);

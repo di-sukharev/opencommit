@@ -1,7 +1,6 @@
 import { OpenAI } from 'openai';
 import { parseCustomHeaders } from '../utils/customHeaders';
 import { normalizeEngineError } from '../utils/engineErrorHandler';
-import { ApiKeyMissingError } from '../utils/errors';
 import { GenerateCommitMessageErrorEnum } from '../utils/generateCommitMessageErrors';
 import { createProxyFetch } from '../utils/proxy';
 import { canDisableReasoning, isReasoningModel } from '../utils/reasoningModel';
@@ -18,8 +17,7 @@ export class OpenAiEngine implements AiEngine {
   /**
    * Provider name used for error normalization. Every subclass for another
    * OpenAI-compatible API must pass its name to the constructor: then the
-   * engine requires that provider's key and ignores the SDK's OPENAI_* env
-   * defaults, so an OpenAI key is never sent to another provider.
+   * engine does not send the SDK's OPENAI_* env defaults to that provider.
    */
   protected providerName = 'openai';
   protected useSamplingParameters = true;
@@ -32,9 +30,6 @@ export class OpenAiEngine implements AiEngine {
     };
 
     if (compatibleProvider) {
-      if (typeof config.apiKey !== 'string' || !config.apiKey.trim()) {
-        throw new ApiKeyMissingError(compatibleProvider);
-      }
       this.providerName = compatibleProvider;
       // Avoid the SDK's OpenAI environment defaults for this provider.
       clientOptions.organization = null;

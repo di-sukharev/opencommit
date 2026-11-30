@@ -13,7 +13,7 @@ import {
 } from '../utils/git';
 import {
   getProviderConfigRequirement,
-  getRemovedProviderMessage
+  getProviderError
 } from '../utils/provider';
 import { addTicketReference } from '../utils/ticketReference';
 import { getConfig, OCO_AI_PROVIDER_ENUM } from './config';
@@ -49,9 +49,16 @@ export const prepareCommitMessageHook = async () => {
 
     const staged = await getStagedFiles();
 
-    if (!staged) return;
+    if (!staged.length) return;
 
     intro('opencommit');
+
+    const diff = await getDiff({ files: staged });
+
+    if (!diff) {
+      outro('There is no diff to describe. Write the message yourself.');
+      return;
+    }
 
     const config = getConfig();
     const provider = config.OCO_AI_PROVIDER || OCO_AI_PROVIDER_ENUM.OPENAI;
@@ -61,8 +68,8 @@ export const prepareCommitMessageHook = async () => {
       !config.OCO_API_KEY
     ) {
       outro(
-        getRemovedProviderMessage(provider) ??
-          `No OCO_API_KEY is set. Add it to the repository .env file or configure ${provider} globally with oco config set OCO_AI_PROVIDER=${provider} OCO_API_KEY=<value>.`
+        getProviderError(provider) ??
+          `No OCO_API_KEY is set. Set it in the shell or configure ${provider} globally with oco config set OCO_AI_PROVIDER=${provider} OCO_API_KEY=<value>.`
       );
       return;
     }
@@ -73,7 +80,7 @@ export const prepareCommitMessageHook = async () => {
     let commitMessage: string;
     try {
       commitMessage = await generateCommitMessageByDiff(
-        await getDiff({ files: staged }),
+        diff,
         false,
         '',
         Boolean(process.stdin.isTTY)

@@ -148,10 +148,26 @@ With this flag, OpenCommit never prompts, never stages files and never pushes. I
 
 ### Local per repo configuration
 
-Create a `.env` file and add OpenCommit config variables there like this:
+Create a `.env` file in the repository to change the message format:
 
 ```env
-...
+OCO_LANGUAGE=<locale, scroll to the bottom to see options>
+OCO_DESCRIPTION=<postface a message with ~3 sentences description of the changes>
+OCO_EMOJI=<boolean, add GitMoji>
+OCO_EMOJI_POSITION_BEFORE_DESCRIPTION=<boolean, place GitMoji immediately before the commit subject; default: false>
+OCO_EMOJI_FULL_SPEC=<boolean, use the full GitMoji specification, same as the --fgm flag; default: false>
+OCO_ONE_LINE_COMMIT=<one line commit message, default: false>
+OCO_OMIT_SCOPE=<boolean, omit the scope from the message; default: false>
+OCO_TICKET_FROM_BRANCH=<boolean, reference the ticket ID from the branch name in the message; default: false>
+```
+
+A cloned repository can contain a hostile `.env` file. Therefore OpenCommit ignores all other settings in it and shows a warning. Set them globally or in the shell.
+
+### Global config for all repos
+
+The global `~/.opencommit` config file can contain the settings above and these settings:
+
+```env
 OCO_AI_PROVIDER=<openai (default), anthropic, azure, ollama, llamacpp, mlx, gemini, flowise, groq, mistral, deepseek, minimax, openrouter>
 OCO_API_KEY=<your OpenAI API token> // or other LLM provider API token
 OCO_API_URL=<may be used to set proxy path to OpenAI api>
@@ -160,25 +176,14 @@ OCO_TOKENS_MAX_INPUT=<max model token limit (default: 4096)>
 OCO_TOKENS_MAX_OUTPUT=<max response tokens (default: 500)>
 OCO_REASONING=<override reasoning-model auto-detection with true or false; omitted by default>
 OCO_REASONING_MAX_TOKENS=<max completion token budget for reasoning models, including hidden reasoning tokens (default: 1000)>
-OCO_DESCRIPTION=<postface a message with ~3 sentences description of the changes>
-OCO_EMOJI=<boolean, add GitMoji>
-OCO_EMOJI_POSITION_BEFORE_DESCRIPTION=<boolean, place GitMoji immediately before the commit subject; default: false>
-OCO_EMOJI_FULL_SPEC=<boolean, use the full GitMoji specification, same as the --fgm flag; default: false>
 OCO_MODEL=<a model of your provider; 'gpt-6-luna' is the default for OpenAI>
-OCO_LANGUAGE=<locale, scroll to the bottom to see options>
 OCO_MESSAGE_TEMPLATE_PLACEHOLDER=<message template placeholder, default: '$msg'>
 OCO_PROMPT_MODULE=<either conventional-commit or @commitlint, default: conventional-commit>
-OCO_ONE_LINE_COMMIT=<one line commit message, default: false>
-OCO_TICKET_FROM_BRANCH=<boolean, reference the ticket ID from the branch name in the message; default: false>
 ```
 
-Global configs are same as local configs, but they are stored in the global `~/.opencommit` config file and set with `oco config set` command, e.g. `oco config set OCO_MODEL=gpt-6.1-terra`.
+The environment variables of your shell override the `.env` file, and the `.env` file overrides the global config.
 
-When you switch providers, set the new provider's API key, model, and any required endpoint or custom headers. Put `OCO_AI_PROVIDER` alongside the API key when you select a different provider in a repository's `.env` file or in the shell. A key, endpoint, or custom header configured without a provider applies to the globally configured provider. If OpenCommit prompts for a key for a repository provider that differs from the global provider, it uses the key for the current run.
-
-### Global config for all repos
-
-Local config still has more priority than Global config, but you may set `OCO_MODEL` and `OCO_LANGUAGE` globally and set local configs for `OCO_EMOJI` and `OCO_DESCRIPTION` per repo which is more convenient.
+When you switch providers, set the new provider's API key, model, and any required endpoint or custom headers. Put `OCO_AI_PROVIDER` alongside the API key when you select a different provider in the shell. A key, endpoint, or custom header configured without a provider applies to the globally configured provider. If OpenCommit prompts for a key for a shell provider that differs from the global provider, it uses the key for the current run.
 
 Simply set any of the variables above like this:
 
@@ -362,6 +367,8 @@ oco config set OCO_PROMPT_MODULE=<module>
 
 Replace `<module>` with either `conventional-commit` or `@commitlint`.
 
+The `@commitlint` module runs the `@commitlint` package and configuration of the current repository. If you set this module globally, use OpenCommit only in repositories that you trust.
+
 #### Example:
 
 To switch to using the `@commitlint` prompt module, run:
@@ -532,65 +539,6 @@ Or follow the process of your IDE Source Control feature, when it calls `git com
 The hook records the absolute paths of Node.js and OpenCommit, so it works in clients that start Git without Node.js in `PATH`. After you move or reinstall either one, run `oco hook set` again. If either recorded path disappears, the hook lets Git continue and prints a recovery hint.
 
 Run `oco hook unset` in repositories that use the hook before you uninstall or downgrade OpenCommit. Older releases can only remove the symlinks they install. If `oco hook set` reports a different hook after an upgrade, check whether the existing `prepare-commit-msg` is an old OpenCommit symlink. Remove that symlink from the configured hooks directory manually once you have verified its target, then run `oco hook set` again.
-
-## Setup OpenCommit as a GitHub Action (BETA) 🔥
-
-OpenCommit is now available as a GitHub Action which automatically improves all new commits messages when you push to remote!
-
-This is great if you want to make sure all commits in all of your repository branches are meaningful and not lame like `fix1` or `done2`.
-
-Create a file `.github/workflows/opencommit.yml` with the contents below:
-
-```yml
-name: 'OpenCommit Action'
-
-on:
-  push:
-    # this list of branches is often enough,
-    # but you may still ignore other public branches
-    branches-ignore: [main master dev development release]
-
-jobs:
-  opencommit:
-    timeout-minutes: 10
-    name: OpenCommit
-    runs-on: ubuntu-latest
-    permissions: write-all
-    steps:
-      - name: Setup Node.js Environment
-        uses: actions/setup-node@v2
-        with:
-          node-version: '16'
-      - uses: actions/checkout@v3
-        with:
-          fetch-depth: 0
-      - uses: di-sukharev/opencommit@github-action-v1.0.4
-        with:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-        env:
-          # set openAI api key in repo actions secrets,
-          # for openAI keys go to: https://platform.openai.com/account/api-keys
-          # for repo secret go to: <your_repo_url>/settings/secrets/actions
-          OCO_API_KEY: ${{ secrets.OCO_API_KEY }}
-
-          # customization
-          OCO_TOKENS_MAX_INPUT: 4096
-          OCO_TOKENS_MAX_OUTPUT: 500
-          OCO_OPENAI_BASE_PATH: ''
-          OCO_DESCRIPTION: false
-          OCO_EMOJI: false
-          OCO_EMOJI_POSITION_BEFORE_DESCRIPTION: false
-          OCO_MODEL: gpt-4o
-          OCO_LANGUAGE: en
-          OCO_PROMPT_MODULE: conventional-commit
-```
-
-That is it. Now when you push to any branch in your repo — all NEW commits are being improved by your never-tired AI.
-
-Make sure you exclude public collaboration branches (`main`, `dev`, `etc`) in `branches-ignore`, so OpenCommit does not rebase commits there while improving the messages.
-
-Interactive rebase (`rebase -i`) changes commits' SHA, so the commit history in remote becomes different from your local branch history. This is okay if you work on the branch alone, but may be inconvenient for other collaborators.
 
 ## Use OpenCommit as a library
 

@@ -94,6 +94,10 @@ async function fetchModelList({
 
 const OPENAI_API_URL = 'https://api.openai.com/v1';
 
+// The key goes to the same URL as in requests for a message.
+const resolveBaseUrl = (baseUrl: string | undefined, defaultUrl: string) =>
+  baseUrl?.replace(/\/+$/, '') || defaultUrl;
+
 const isOpenAIChatModel = (id: string) =>
   id.startsWith('gpt-') ||
   id.startsWith('o1') ||
@@ -109,7 +113,7 @@ export async function fetchOpenAIModels(
   apiKey: string,
   baseUrl?: string
 ): Promise<string[]> {
-  const apiUrl = baseUrl?.replace(/\/+$/, '') || OPENAI_API_URL;
+  const apiUrl = resolveBaseUrl(baseUrl, OPENAI_API_URL);
   return fetchModelList({
     url: `${apiUrl}/models`,
     headers: { Authorization: `Bearer ${apiKey}` },
@@ -145,9 +149,12 @@ export async function fetchLlamaCppModels(
   });
 }
 
-export async function fetchAnthropicModels(apiKey: string): Promise<string[]> {
+export async function fetchAnthropicModels(
+  apiKey: string,
+  baseUrl?: string
+): Promise<string[]> {
   return fetchModelList({
-    url: 'https://api.anthropic.com/v1/models',
+    url: `${resolveBaseUrl(baseUrl, 'https://api.anthropic.com')}/v1/models`,
     headers: {
       'x-api-key': apiKey,
       'anthropic-version': '2023-06-01'
@@ -161,9 +168,12 @@ export async function fetchAnthropicModels(apiKey: string): Promise<string[]> {
   });
 }
 
-export async function fetchMistralModels(apiKey: string): Promise<string[]> {
+export async function fetchMistralModels(
+  apiKey: string,
+  baseUrl?: string
+): Promise<string[]> {
   return fetchModelList({
-    url: 'https://api.mistral.ai/v1/models',
+    url: `${resolveBaseUrl(baseUrl, 'https://api.mistral.ai')}/v1/models`,
     headers: { Authorization: `Bearer ${apiKey}` },
     fallback: MODEL_LIST.mistral,
     mapModels: (data) =>
@@ -195,9 +205,12 @@ export async function fetchOpenRouterModels(apiKey: string): Promise<string[]> {
   });
 }
 
-export async function fetchDeepSeekModels(apiKey: string): Promise<string[]> {
+export async function fetchDeepSeekModels(
+  apiKey: string,
+  baseUrl?: string
+): Promise<string[]> {
   return fetchModelList({
-    url: 'https://api.deepseek.com/v1/models',
+    url: `${resolveBaseUrl(baseUrl, 'https://api.deepseek.com/v1')}/models`,
     headers: { Authorization: `Bearer ${apiKey}` },
     fallback: MODEL_LIST.deepseek,
     mapModels: (data) =>
@@ -205,9 +218,12 @@ export async function fetchDeepSeekModels(apiKey: string): Promise<string[]> {
   });
 }
 
-export async function fetchMiniMaxModels(apiKey: string): Promise<string[]> {
+export async function fetchMiniMaxModels(
+  apiKey: string,
+  baseUrl?: string
+): Promise<string[]> {
   return fetchModelList({
-    url: 'https://api.minimax.io/v1/models',
+    url: `${resolveBaseUrl(baseUrl, 'https://api.minimax.io/v1')}/models`,
     headers: { Authorization: `Bearer ${apiKey}` },
     fallback: MODEL_LIST.minimax,
     mapModels: (data) =>
@@ -251,7 +267,7 @@ export async function fetchModelsForProvider(
 
     case OCO_AI_PROVIDER_ENUM.ANTHROPIC:
       if (apiKey) {
-        models = await fetchAnthropicModels(apiKey);
+        models = await fetchAnthropicModels(apiKey, baseUrl);
       } else {
         models = MODEL_LIST.anthropic;
       }
@@ -272,7 +288,7 @@ export async function fetchModelsForProvider(
 
     case OCO_AI_PROVIDER_ENUM.MISTRAL:
       if (apiKey) {
-        models = await fetchMistralModels(apiKey);
+        models = await fetchMistralModels(apiKey, baseUrl);
       } else {
         models = MODEL_LIST.mistral;
       }
@@ -280,7 +296,7 @@ export async function fetchModelsForProvider(
 
     case OCO_AI_PROVIDER_ENUM.DEEPSEEK:
       if (apiKey) {
-        models = await fetchDeepSeekModels(apiKey);
+        models = await fetchDeepSeekModels(apiKey, baseUrl);
       } else {
         models = MODEL_LIST.deepseek;
       }
@@ -288,7 +304,7 @@ export async function fetchModelsForProvider(
 
     case OCO_AI_PROVIDER_ENUM.MINIMAX:
       if (apiKey) {
-        models = await fetchMiniMaxModels(apiKey);
+        models = await fetchMiniMaxModels(apiKey, baseUrl);
       } else {
         models = MODEL_LIST.minimax;
       }

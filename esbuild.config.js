@@ -11,14 +11,6 @@ await build({
 });
 
 await build({
-  entryPoints: ['./src/github-action.ts'],
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  outfile: './out/github-action.cjs'
-});
-
-await build({
   entryPoints: ['./src/index.ts'],
   bundle: true,
   platform: 'node',

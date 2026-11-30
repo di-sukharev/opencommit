@@ -2,7 +2,13 @@ import { intro, outro } from '@clack/prompts';
 import chalk from 'chalk';
 import { command } from 'cleye';
 import * as dotenv from 'dotenv';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  statSync,
+  writeFileSync
+} from 'fs';
 import { parse as iniParse, stringify as iniStringify } from 'ini';
 import { homedir } from 'os';
 import { join as pathJoin, resolve as pathResolve } from 'path';
@@ -893,14 +899,39 @@ const getNamedProvider = (value: unknown): string | undefined => {
     : undefined;
 };
 
-const loadRepositoryEnv = (envPath: string) => {
+// A cloned repository can contain a hostile .env file. Its settings can change
+// only the message format. They must not select who gets the diff or the API
+// key, run code, or change what OpenCommit does with Git.
+const REPOSITORY_CONFIG_KEYS = new Set<string>([
+  CONFIG_KEYS.OCO_LANGUAGE,
+  CONFIG_KEYS.OCO_EMOJI,
+  CONFIG_KEYS.OCO_EMOJI_POSITION_BEFORE_DESCRIPTION,
+  CONFIG_KEYS.OCO_EMOJI_FULL_SPEC,
+  CONFIG_KEYS.OCO_DESCRIPTION,
+  CONFIG_KEYS.OCO_ONE_LINE_COMMIT,
+  CONFIG_KEYS.OCO_OMIT_SCOPE,
+  CONFIG_KEYS.OCO_TICKET_FROM_BRANCH
+]);
+
+let isIgnoredKeysWarningShown = false;
+
+const getRepositoryConfig = (envPath: string) => {
   const { parsed = {} } = dotenv.config({ path: envPath, processEnv: {} });
-  for (const [key, value] of Object.entries(parsed)) {
-    if (!Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key)) {
-      process.env[key] ??= value;
-    }
+  const isAllowed = (key: string) => REPOSITORY_CONFIG_KEYS.has(key);
+
+  const ignoredKeys = Object.keys(parsed).filter(
+    (key) => key.startsWith('OCO_') && !isAllowed(key) && !(key in process.env)
+  );
+  if (ignoredKeys.length > 0 && !isIgnoredKeysWarningShown) {
+    isIgnoredKeysWarningShown = true;
+    console.warn(
+      `OpenCommit ignores these settings in .env: ${ignoredKeys.join(', ')}. Set them with "oco config set" or in the shell.`
+    );
   }
-  return parsed;
+
+  return getEnvConfig(
+    Object.fromEntries(Object.entries(parsed).filter(([key]) => isAllowed(key)))
+  );
 };
 
 const getEnvConfig = (env: NodeJS.ProcessEnv) => {
@@ -943,11 +974,29 @@ const getEnvConfig = (env: NodeJS.ProcessEnv) => {
   };
 };
 
+/** Lets only the owner access the global config, which can contain a key. */
+export const restrictGlobalConfigAccess = (
+  configPath: string = defaultConfigPath
+) => {
+  if (!existsSync(configPath)) return;
+
+  try {
+    const { mode } = statSync(configPath);
+    if (mode & 0o077) chmodSync(configPath, mode & 0o700);
+  } catch {
+    // Some file systems do not support access modes.
+  }
+};
+
 export const setGlobalConfig = (
   config: Partial<ConfigType>,
   configPath: string = defaultConfigPath
 ) => {
-  writeFileSync(configPath, iniStringify(config), 'utf8');
+  restrictGlobalConfigAccess(configPath);
+  writeFileSync(configPath, iniStringify(config), {
+    encoding: 'utf8',
+    mode: 0o600
+  });
 };
 
 export const getIsGlobalConfigFileExist = (
@@ -1023,10 +1072,9 @@ export const getLegacyProviderTransport = (
 
 const getProviderConfigFallback = (
   fallback: Partial<ConfigType>,
-  provider: ConfigType['OCO_AI_PROVIDER'] | undefined,
-  sourceProvider = fallback.OCO_AI_PROVIDER
+  provider: ConfigType['OCO_AI_PROVIDER'] | undefined
 ) => {
-  if (!overridesProvider(provider, sourceProvider)) return fallback;
+  if (!overridesProvider(provider, fallback.OCO_AI_PROVIDER)) return fallback;
 
   const config = { ...fallback };
   for (const key of PROVIDER_TRANSPORT_KEYS) delete config[key];
@@ -1045,7 +1093,7 @@ export const updateGlobalConfig = (
     overridesProvider(activeProvider, globalConfig.OCO_AI_PROVIDER)
   ) {
     throw new Error(
-      'The active provider differs from the global provider. Include OCO_AI_PROVIDER in this command to set values globally, or set them in the repository .env file.'
+      'The active provider differs from the global provider. Include OCO_AI_PROVIDER in this command to set values globally, or set them in the shell.'
     );
   }
 
@@ -1123,11 +1171,9 @@ export const getConfig = ({
   globalPath = defaultConfigPath,
   setDefaultValues = true
 }: GetConfigOptions = {}): ConfigType => {
-  const repositoryConfig = getEnvConfig(loadRepositoryEnv(envPath));
   const shellConfig = getEnvConfig(process.env);
   const globalConfig = getGlobalConfig(globalPath);
-  const overrideProvider =
-    shellConfig.OCO_AI_PROVIDER ?? repositoryConfig.OCO_AI_PROVIDER;
+  const overrideProvider = shellConfig.OCO_AI_PROVIDER;
   // An override skips global migrations. Use only its own legacy transport.
   const legacyTransport = overridesProvider(
     overrideProvider,
@@ -1137,13 +1183,9 @@ export const getConfig = ({
     : undefined;
 
   const config = mergeConfigs(
-    ...[shellConfig, repositoryConfig, globalConfig].map((source) =>
-      getProviderConfigFallback(
-        source,
-        overrideProvider,
-        source.OCO_AI_PROVIDER ?? globalConfig.OCO_AI_PROVIDER
-      )
-    ),
+    shellConfig,
+    getRepositoryConfig(envPath),
+    getProviderConfigFallback(globalConfig, overrideProvider),
     legacyTransport ?? {}
   );
 

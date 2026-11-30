@@ -28,6 +28,27 @@ afterAll(() => {
 const apiUrl = 'https://gateway.example/v1';
 
 it.each([
+  ['anthropic', `${apiUrl}/v1/models`],
+  ['mistral', `${apiUrl}/v1/models`],
+  ['deepseek', `${apiUrl}/models`],
+  ['minimax', `${apiUrl}/models`]
+])(
+  'sends the %s key only to the configured URL',
+  async (provider, modelsUrl) => {
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json({ data: [] }));
+
+    try {
+      await fetchModelsForProvider(provider, apiKey, `${apiUrl}/`, true);
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([modelsUrl]);
+    } finally {
+      fetch.mockRestore();
+    }
+  }
+);
+
+it.each([
   {
     configured: 'deepseek',
     requested: 'openai',

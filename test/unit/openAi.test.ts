@@ -22,7 +22,7 @@ describe('OpenAiEngine', () => {
     { role: 'user', content: 'diff --git a/file b/file' }
   ];
 
-  it('uses the OpenAI SDK environment defaults for the OpenAI provider', () => {
+  it('uses the configured key with the OpenAI organization and project of the environment', () => {
     const env = jest.replaceProperty(process, 'env', {
       ...process.env,
       OPENAI_API_KEY: 'test-ambient-openai-key',
@@ -31,9 +31,12 @@ describe('OpenAiEngine', () => {
     });
 
     try {
-      const engine = getEngine(DEFAULT_CONFIG) as OpenAiEngine;
+      const engine = getEngine({
+        ...DEFAULT_CONFIG,
+        OCO_API_KEY: 'test-configured-key'
+      }) as OpenAiEngine;
 
-      expect(engine.client.apiKey).toBe('test-ambient-openai-key');
+      expect(engine.client.apiKey).toBe('test-configured-key');
       expect(engine.client.organization).toBe('test-openai-org');
       expect(engine.client.project).toBe('test-openai-project');
     } finally {

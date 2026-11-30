@@ -73,11 +73,7 @@ const pushToRemote = async (remote: string, verbose: boolean) => {
   pushSpinner.start(`Running 'git push ${remote}'`);
 
   try {
-    const { stdout, stderr } = await runGitPush({
-      mode: 'remote',
-      remote,
-      verbose
-    });
+    const { stdout, stderr } = await runGitPush({ remote, verbose });
 
     pushSpinner.stop(
       `${chalk.green('✔')} Successfully pushed all commits to ${remote}`
@@ -102,13 +98,9 @@ const offerPush = async () => {
 
   const remotes = await getGitRemotes();
 
+  // Without a remote, git reads a remote name as the path of a repository
   if (!remotes.length) {
-    const { stdout, stderr } = await runGitPush({
-      mode: 'default',
-      fallbackRemote: 'origin'
-    });
-    if (stdout) outro(stdout);
-    displayPushUrl(stderr);
+    outro('The commit was not pushed, because there is no remote');
     return;
   }
 
@@ -428,8 +420,17 @@ export async function commit(
       .join('\n')}`
   );
 
+  const diff = await getDiff({ files: stagedFiles });
+
+  if (!diff) {
+    outro(
+      `${chalk.red('✖')} There is no diff to describe. Write the message yourself with \`git commit\``
+    );
+    process.exit(1);
+  }
+
   await generateCommitMessageFromGitDiff({
-    diff: await getDiff({ files: stagedFiles }),
+    diff,
     extraArgs,
     context,
     fullGitMojiSpec,

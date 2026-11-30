@@ -1,7 +1,7 @@
 import { execa, ExecaError } from 'execa';
 import { readFileSync, existsSync } from 'fs';
 import ignore, { Ignore } from 'ignore';
-import { join, resolve as pathResolve } from 'path';
+import { join, posix, resolve as pathResolve } from 'path';
 import { homedir } from 'os';
 import { outro, spinner } from '@clack/prompts';
 
@@ -33,13 +33,13 @@ const MAX_PATHS_LENGTH = 24_000;
 
 // Keeps each group of paths in one batch.
 const splitIntoBatches = (groups: string[][]): string[][] => {
-  const batches: string[][] = [[]];
+  const batches: string[][] = [];
   let batchLength = 0;
 
   for (const group of groups) {
     const groupLength = group.join(' ').length + 1;
 
-    if (batchLength > 0 && batchLength + groupLength > MAX_PATHS_LENGTH) {
+    if (!batches.length || batchLength + groupLength > MAX_PATHS_LENGTH) {
       batches.push([]);
       batchLength = 0;
     }
@@ -88,10 +88,8 @@ export const getGitHooksPath = async (): Promise<string> => {
   return pathResolve(gitDir, stdout);
 };
 
-export const getStagedFiles = async (): Promise<string[]> => {
-  const gitDir = await getGitDir();
-
-  const { stdout: files } = await execa(
+const getStagedPaths = async (gitDir: string): Promise<string[]> => {
+  const { stdout } = await execa(
     'git',
     [
       'diff',
@@ -105,16 +103,14 @@ export const getStagedFiles = async (): Promise<string[]> => {
     { cwd: gitDir }
   );
 
-  if (!files) return [];
+  return splitFields(stdout);
+};
 
-  const filesList = splitFields(files);
-
+export const getStagedFiles = async (): Promise<string[]> => {
+  const stagedPaths = await getStagedPaths(await getGitDir());
   const ig = await getOpenCommitIgnore();
-  const allowedFiles = filesList.filter((file) => !ig.ignores(file));
 
-  if (!allowedFiles) return [];
-
-  return allowedFiles.sort();
+  return stagedPaths.filter((file) => !ig.ignores(file)).sort();
 };
 
 export const getChangedFiles = async (): Promise<string[]> => {
@@ -144,7 +140,9 @@ export const gitAdd = async ({ files }: { files: string[] }) => {
 
   try {
     for (const paths of splitIntoBatches(files.map((file) => [file]))) {
-      await execa('git', ['add', ...paths], { cwd: gitDir });
+      await execa('git', ['--literal-pathspecs', 'add', '--', ...paths], {
+        cwd: gitDir
+      });
     }
   } catch (error) {
     gitAddSpinner.stop('Failed to stage the files');
@@ -195,6 +193,24 @@ const groupRenamedPaths = async (
   return [...groups.values()];
 };
 
+const getStagedDirectories = async (gitDir: string): Promise<Set<string>> => {
+  const directories = new Set<string>();
+
+  for (const path of await getStagedPaths(gitDir)) {
+    let directory = posix.dirname(path);
+    while (directory !== '.') {
+      directories.add(directory);
+      directory = posix.dirname(directory);
+    }
+  }
+
+  return directories;
+};
+
+/**
+ * Returns an empty string when all files are excluded. Git must not expand the
+ * paths or convert the files to text, or the diff shows other content.
+ */
 export const getDiff = async ({ files }: { files: string[] }) => {
   const gitDir = await getGitDir();
 
@@ -208,7 +224,12 @@ export const getDiff = async ({ files }: { files: string[] }) => {
     );
   }
 
-  const diffableFiles = files.filter((file) => !isFileExcludedFromDiff(file));
+  // Git also matches the files below a path. When a directory replaces a file,
+  // the path of that file would include the excluded files in the directory.
+  const stagedDirectories = await getStagedDirectories(gitDir);
+  const diffableFiles = files.filter(
+    (file) => !isFileExcludedFromDiff(file) && !stagedDirectories.has(file)
+  );
 
   const groups = await groupRenamedPaths(diffableFiles, gitDir);
   const diffs: string[] = [];
@@ -216,7 +237,16 @@ export const getDiff = async ({ files }: { files: string[] }) => {
   for (const paths of splitIntoBatches(groups)) {
     const { stdout } = await execa(
       'git',
-      ['diff', '--staged', '--no-ext-diff', '--no-color', '--', ...paths],
+      [
+        '--literal-pathspecs',
+        'diff',
+        '--staged',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--',
+        ...paths
+      ],
       { cwd: gitDir }
     );
     diffs.push(stdout);

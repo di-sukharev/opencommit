@@ -1,30 +1,18 @@
-export type GitPushOptions =
-  | {
-      mode: 'default';
-      fallbackRemote: string;
-    }
-  | {
-      mode: 'remote';
-      remote: string;
-      verbose: boolean;
-    };
+export interface GitPushOptions {
+  remote: string;
+  verbose: boolean;
+}
 
 export function buildGitPushArgs(
-  options: GitPushOptions,
+  { remote, verbose }: GitPushOptions,
   upstreamBranch: string | null
 ): string[] {
   const args = ['push'];
 
-  if (options.mode === 'remote') {
-    if (options.verbose) args.push('--verbose');
-    args.push(options.remote);
-  }
+  if (verbose) args.push('--verbose');
+  args.push(remote);
 
-  if (upstreamBranch !== null) {
-    args.push('--set-upstream');
-    if (options.mode === 'default') args.push(options.fallbackRemote);
-    args.push(upstreamBranch);
-  }
+  if (upstreamBranch !== null) args.push('--set-upstream', upstreamBranch);
 
   return args;
 }

@@ -14,6 +14,7 @@ import {
   assertGitStatus,
   assertHeadCommit,
   getCurrentBranchName,
+  getHeadCommitFiles,
   getHeadCommitMessage,
   getMockOpenAiEnv,
   prepareEnvironment,
@@ -661,6 +662,135 @@ describe('the staged diff', () => {
       expect(diff).toMatch(/^diff --git a\/(\S+) b\/\1\n/);
       expect(diff).not.toContain('\u001b');
     }
+  });
+});
+
+describe('excluded files', () => {
+  const SECRET = 'private-content';
+
+  const runHook = async (gitDir: string, env: NodeJS.ProcessEnv) => {
+    const setHook = await runCli(['hook', 'set'], { cwd: gitDir, env });
+    expect(await waitForExit(setHook)).toBe(0);
+    const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+    writeFileSync(messageFile, '');
+    const hook = await runProcess(
+      resolve(gitDir, '.git/hooks/prepare-commit-msg'),
+      [messageFile],
+      { cwd: gitDir, env }
+    );
+    expect(await waitForExit(hook)).toBe(0);
+    return readFileSync(messageFile, 'utf8');
+  };
+
+  it('sends nothing when the CLI excludes every staged file', async () => {
+    const { gitDir, server, env } = await prepare();
+    await prepareRepo(gitDir, { 'yarn.lock': SECRET }, { stage: true });
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toContain('git commit');
+    expect(server.requestBodies).toEqual([]);
+    await assertGitStatus(gitDir, 'A  yarn.lock');
+  });
+
+  it.each([
+    ['by default', 'yarn.lock'],
+    ['in .opencommitignore', 'ignored.ts']
+  ])(
+    'sends nothing when the hook excludes every staged file %s',
+    async (_, file) => {
+      const { gitDir, server, env } = await prepare();
+      await prepareRepo(
+        gitDir,
+        { '.opencommitignore': 'ignored.ts\n' },
+        { commitMessage: 'chore: ignore a file' }
+      );
+      writeRepoFile(gitDir, file, SECRET);
+      await runGit(['add', file], gitDir);
+
+      expect(await runHook(gitDir, env)).toBe('');
+      expect(server.requestBodies).toEqual([]);
+    }
+  );
+
+  it.each(['*', ':(glob)**', ':!missing'])(
+    'reads the file name %s literally',
+    async (file) => {
+      const { gitDir, server, env } = await prepare();
+      await prepareRepo(gitDir, { 'yarn.lock': SECRET }, { stage: true });
+      writeRepoFile(gitDir, file, 'public-content\n');
+      await runGit(['--literal-pathspecs', 'add', '--', file], gitDir);
+
+      const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+      expect(await waitForExit(oco)).toBe(0);
+      const [diff] = getRequestDiffs(server);
+      expect(diff).toContain('public-content');
+      expect(diff).not.toContain(SECRET);
+    }
+  );
+
+  it('excludes files in a directory that replaces a file', async () => {
+    const { gitDir, server, env } = await prepare();
+    await prepareRepo(
+      gitDir,
+      { data: 'old-content\n' },
+      { commitMessage: 'chore: add data' }
+    );
+    await runGit(['rm', 'data'], gitDir);
+    await prepareRepo(
+      gitDir,
+      { 'data/greeting.ts': 'public-content\n', 'data/yarn.lock': SECRET },
+      { stage: true }
+    );
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(0);
+    const [diff] = getRequestDiffs(server);
+    expect(diff).toContain('public-content');
+    expect(diff).not.toContain(SECRET);
+  });
+
+  it('does not convert the diff to text', async () => {
+    const { gitDir, server, env } = await prepare();
+    await runGit(
+      ['config', 'diff.decrypt.textconv', `echo ${SECRET} #`],
+      gitDir
+    );
+    await prepareRepo(
+      gitDir,
+      { '.gitattributes': '*.enc diff=decrypt\n', 'data.enc': 'encrypted\n' },
+      { stage: true }
+    );
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(0);
+    const [diff] = getRequestDiffs(server);
+    expect(diff).toContain('+encrypted');
+    expect(diff).not.toContain(SECRET);
+  });
+
+  it('stages files with option names and wildcards but no ignored files', async () => {
+    const { gitDir, env } = await prepare();
+    await prepareRepo(
+      gitDir,
+      { '.gitignore': 'ignored.txt\n' },
+      { commitMessage: 'chore: ignore a file' }
+    );
+    writeRepoFile(gitDir, 'ignored.txt', SECRET);
+    writeRepoFile(gitDir, '-f', 'option\n');
+    writeRepoFile(gitDir, '*', 'wildcard\n');
+
+    const oco = await runCli([], { cwd: gitDir, env });
+    await oco.findByText(/Do you want to stage all files/);
+    oco.userEvent.keyboard('[Enter]');
+    await confirmMessage(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect((await getHeadCommitFiles(gitDir)).sort()).toEqual(['*', '-f']);
   });
 });
 

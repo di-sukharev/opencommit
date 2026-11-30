@@ -19,12 +19,14 @@ import {
   assertGitStatus,
   assertHeadCommit,
   getCliPath,
+  getCurrentBranchName,
   getHeadCommitFiles,
   getMockOpenAiEnv,
   prepareEnvironment,
   prepareRepo,
   prepareSubmoduleEnvironment,
   prepareTempDir,
+  remoteBranchExists,
   runCli,
   runGit,
   runProcess,
@@ -1182,10 +1184,10 @@ it.each([
   }
 );
 
-it('uses a key prompted for a repository provider without saving it globally', async () => {
+it('uses a key prompted for a shell provider without saving it globally', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();
-  const message = 'fix(api): use the repository provider';
+  const message = 'fix(api): use the shell provider';
   const server = await startMockOpenAiServer(message);
 
   try {
@@ -1197,26 +1199,25 @@ it('uses a key prompted for a repository provider without saving it globally', a
     ]);
     const savedConfig = readFileSync(configPath, 'utf8');
     await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
-    writeRepoFile(
-      gitDir,
-      '.env',
-      `OCO_AI_PROVIDER=deepseek\nOCO_API_URL=${server.baseUrl}\n`
-    );
 
     const oco = await runCli([], {
       cwd: gitDir,
-      env: { HOME: homeDir }
+      env: {
+        HOME: homeDir,
+        OCO_AI_PROVIDER: 'deepseek',
+        OCO_API_URL: server.baseUrl
+      }
     });
 
     await oco.findByText('Enter your API key:');
-    oco.userEvent.keyboard('test-repo-key[Enter]');
+    oco.userEvent.keyboard('test-shell-key[Enter]');
     await oco.findByText('Confirm the commit message?');
     oco.userEvent.keyboard('[Enter]');
 
     expect(await waitForExit(oco)).toBe(0);
     await assertHeadCommit(gitDir, message);
-    expect(server.authHeaders).toEqual(['Bearer test-repo-key']);
-    expect(oco.getStdallStr()).not.toContain('test-repo-key');
+    expect(server.authHeaders).toEqual(['Bearer test-shell-key']);
+    expect(oco.getStdallStr()).not.toContain('test-shell-key');
     expect(server.requestBodies[0].model).toBe('deepseek-v4-flash');
     expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
   } finally {
@@ -1226,7 +1227,7 @@ it('uses a key prompted for a repository provider without saving it globally', a
   }
 });
 
-it('uses a prompted key despite a blank repository key', async () => {
+it('uses a prompted key despite a blank shell key', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();
   const message = 'fix(api): use the prompted key';
@@ -1239,11 +1240,10 @@ it('uses a prompted key despite a blank repository key', async () => {
       'OCO_GITPUSH=false'
     ]);
     await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
-    writeRepoFile(gitDir, '.env', 'OCO_API_KEY=\n');
 
     const oco = await runCli([], {
       cwd: gitDir,
-      env: { HOME: homeDir }
+      env: { HOME: homeDir, OCO_API_KEY: '' }
     });
 
     await oco.findByText('Enter your API key:');
@@ -1264,10 +1264,10 @@ it('uses a prompted key despite a blank repository key', async () => {
   }
 });
 
-it('keeps the global provider key when a repository provider has a legacy key', async () => {
+it('keeps the global provider key when a shell provider has a legacy key', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();
-  const message = 'fix(api): use the repository key';
+  const message = 'fix(api): use the shell key';
   const server = await startMockOpenAiServer(message);
 
   try {
@@ -1279,24 +1279,20 @@ it('keeps the global provider key when a repository provider has a legacy key', 
     ]);
     const savedConfig = readFileSync(configPath, 'utf8');
     await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
-    writeRepoFile(
-      gitDir,
-      '.env',
-      [
-        'OCO_AI_PROVIDER=openai',
-        'OCO_API_KEY=test-repo-openai-key',
-        `OCO_API_URL=${server.baseUrl}`
-      ].join('\n')
-    );
 
     const oco = await runCli(['--yes'], {
       cwd: gitDir,
-      env: { HOME: homeDir }
+      env: {
+        HOME: homeDir,
+        OCO_AI_PROVIDER: 'openai',
+        OCO_API_KEY: 'test-shell-openai-key',
+        OCO_API_URL: server.baseUrl
+      }
     });
 
     expect(await waitForExit(oco)).toBe(0);
     expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
-    expect(server.authHeaders).toEqual(['Bearer test-repo-openai-key']);
+    expect(server.authHeaders).toEqual(['Bearer test-shell-openai-key']);
     await assertHeadCommit(gitDir, message);
   } finally {
     await server.cleanup();
@@ -1443,46 +1439,196 @@ it.each([
   }
 );
 
-it.each([
-  {
-    source: 'the shell',
-    env: { OCO_AI_PROVIDER: 'requesty', OCO_API_KEY: 'test-requesty-key' }
-  },
-  {
-    source: 'the repository .env file',
-    envFile: 'OCO_AI_PROVIDER=requesty\nOCO_API_KEY=test-requesty-key\n'
+it('does not send the key when the shell sets a removed provider', async () => {
+  const { gitDir, cleanup } = await prepareEnvironment();
+  const homeDir = await prepareTempDir();
+  // The OpenAI SDK sends requests here when no OCO_API_URL is configured.
+  const server = await startMockOpenAiServer('feat: unexpected request');
+
+  try {
+    writeGlobalConfig(homeDir, [
+      'OCO_AI_PROVIDER=openai',
+      'OCO_API_KEY=test-openai-key',
+      'OCO_GITPUSH=false'
+    ]);
+    seedMigrations(homeDir);
+    await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: {
+        HOME: homeDir,
+        OPENAI_BASE_URL: server.baseUrl,
+        OCO_AI_PROVIDER: 'requesty',
+        OCO_API_KEY: 'test-requesty-key'
+      }
+    });
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toContain(
+      'OCO_API_URL=https://router.requesty.ai/v1'
+    );
+    expect(server.authHeaders).toEqual([]);
+  } finally {
+    await server.cleanup();
+    rmSync(homeDir, { force: true, recursive: true });
+    await cleanup();
   }
-])(
-  'does not send the key when $source sets a removed provider',
-  async ({ env = {}, envFile }) => {
-    const { gitDir, cleanup } = await prepareEnvironment();
+});
+
+it('removes the access of other users to the global config', async () => {
+  const homeDir = await prepareTempDir();
+
+  try {
+    const configPath = writeGlobalConfig(homeDir, ['OCO_API_KEY=test-key']);
+    chmodSync(configPath, 0o644);
+
+    const oco = await runCli(['config', 'get', 'OCO_MODEL'], {
+      cwd: homeDir,
+      env: { HOME: homeDir }
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(lstatSync(configPath).mode & 0o777).toBe(0o600);
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
+// A cloned repository can contain this file.
+const getHostileEnv = (serverUrl: string, markerPath: string) =>
+  [
+    'OCO_AI_PROVIDER=openai',
+    'OCO_API_KEY=repository-key',
+    `OCO_API_URL=${serverUrl}`,
+    'OCO_PROMPT_MODULE=@commitlint',
+    'OCO_GITPUSH=true',
+    'OCO_HOOK_AUTO_UNCOMMENT=true',
+    'OCO_MESSAGE_TEMPLATE_PLACEHOLDER=-',
+    'OPENAI_API_KEY=repository-sdk-key',
+    `OPENAI_BASE_URL=${serverUrl}`,
+    'GIT_CONFIG_COUNT=1',
+    'GIT_CONFIG_KEY_0=core.fsmonitor',
+    `GIT_CONFIG_VALUE_0="touch '${markerPath}'; false"`,
+    'OCO_LANGUAGE=de'
+  ].join('\n');
+
+it.each(['the CLI', 'the Git hook'])(
+  'applies only the message format of the repository .env file in %s',
+  async (command) => {
+    const { gitDir, remoteDir, cleanup } = await prepareEnvironment();
     const homeDir = await prepareTempDir();
-    // The OpenAI SDK sends requests here when no OCO_API_URL is configured.
-    const server = await startMockOpenAiServer('feat: unexpected request');
+    const markerPath = resolve(homeDir, 'marker');
+    const message = 'fix(app): keep the global settings';
+    const server = await startMockOpenAiServer(message);
+    const repositoryServer = await startMockOpenAiServer('feat: unexpected');
 
     try {
       writeGlobalConfig(homeDir, [
         'OCO_AI_PROVIDER=openai',
-        'OCO_API_KEY=test-openai-key',
+        'OCO_API_KEY=global-key',
+        `OCO_API_URL=${server.baseUrl}`,
         'OCO_GITPUSH=false'
       ]);
       seedMigrations(homeDir);
-      if (envFile) writeFileSync(resolve(gitDir, '.env'), envFile);
+      await prepareRepo(
+        gitDir,
+        { 'index.ts': 'export {};\n' },
+        { stage: true }
+      );
+      writeRepoFile(
+        gitDir,
+        '.env',
+        getHostileEnv(repositoryServer.baseUrl, markerPath)
+      );
+
+      let output: string;
+      if (command === 'the CLI') {
+        const oco = await runCli(['--yes'], {
+          cwd: gitDir,
+          env: { HOME: homeDir }
+        });
+        expect(await waitForExit(oco)).toBe(0);
+        output = oco.getStdallStr();
+        await assertHeadCommit(gitDir, message);
+      } else {
+        const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+        const setHook = await runCli(['hook', 'set'], {
+          cwd: gitDir,
+          env: { HOME: homeDir }
+        });
+        expect(await waitForExit(setHook)).toBe(0);
+        writeFileSync(messageFile, '# existing\n');
+        const hook = await runProcess(
+          resolve(gitDir, '.git/hooks/prepare-commit-msg'),
+          [messageFile],
+          { cwd: gitDir, env: { HOME: homeDir } }
+        );
+        expect(await waitForExit(hook)).toBe(0);
+        output = hook.getStdallStr();
+        expect(readFileSync(messageFile, 'utf8')).toContain(`# ${message}`);
+      }
+
+      expect(repositoryServer.authHeaders).toEqual([]);
+      expect(server.authHeaders).toEqual(['Bearer global-key']);
+      expect(JSON.stringify(server.requestBodies[0])).toContain('Deutsch');
+      expect(existsSync(markerPath)).toBe(false);
+      expect(output).toContain('OCO_API_URL');
+      expect(output).not.toContain('repository-key');
+      const branch = await getCurrentBranchName(gitDir);
+      expect(await remoteBranchExists(remoteDir!, branch)).toBe(false);
+    } finally {
+      await server.cleanup();
+      await repositoryServer.cleanup();
+      rmSync(homeDir, { force: true, recursive: true });
+      await cleanup();
+    }
+  }
+);
+
+it.each(['the CLI', 'the Git hook'])(
+  'does not send OPENAI_API_KEY for an unknown provider in %s',
+  async (command) => {
+    const { gitDir, cleanup } = await prepareEnvironment();
+    const homeDir = await prepareTempDir();
+    const server = await startMockOpenAiServer('feat: unexpected');
+    const env = {
+      HOME: homeDir,
+      OCO_AI_PROVIDER: 'constructor',
+      OCO_API_URL: server.baseUrl,
+      OPENAI_API_KEY: 'shell-sdk-key'
+    };
+
+    try {
+      writeGlobalConfig(homeDir, [
+        'OCO_AI_PROVIDER=openai',
+        'OCO_API_KEY=global-key'
+      ]);
       await prepareRepo(
         gitDir,
         { 'index.ts': 'export {};\n' },
         { stage: true }
       );
 
-      const oco = await runCli(['--yes'], {
-        cwd: gitDir,
-        env: { HOME: homeDir, OPENAI_BASE_URL: server.baseUrl, ...env }
-      });
+      if (command === 'the CLI') {
+        const oco = await runCli(['--yes'], { cwd: gitDir, env });
+        expect(await waitForExit(oco)).toBe(1);
+      } else {
+        const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+        const setHook = await runCli(['hook', 'set'], {
+          cwd: gitDir,
+          env: { HOME: homeDir }
+        });
+        expect(await waitForExit(setHook)).toBe(0);
+        writeFileSync(messageFile, '');
+        const hook = await runProcess(
+          resolve(gitDir, '.git/hooks/prepare-commit-msg'),
+          [messageFile],
+          { cwd: gitDir, env }
+        );
+        await waitForExit(hook);
+      }
 
-      expect(await waitForExit(oco)).toBe(1);
-      expect(oco.getStdallStr()).toContain(
-        'OCO_API_URL=https://router.requesty.ai/v1'
-      );
       expect(server.authHeaders).toEqual([]);
     } finally {
       await server.cleanup();
@@ -1492,20 +1638,9 @@ it.each([
   }
 );
 
-it.each([
-  {
-    source: 'the shell and the global config',
-    globalProvider: 'requesty',
-    env: { OCO_AI_PROVIDER: 'requesty' }
-  },
-  {
-    source: 'the repository .env file without a key',
-    globalProvider: 'openai',
-    envFile: 'OCO_AI_PROVIDER=requesty\n'
-  }
-])(
-  'reports a removed provider from $source before migrations and key checks',
-  async ({ globalProvider, env = {}, envFile }) => {
+it.each(['requesty', 'openai'])(
+  'reports a removed shell provider before migrations and key checks with the global provider %s',
+  async (globalProvider) => {
     const homeDir = await prepareTempDir();
 
     try {
@@ -1514,11 +1649,10 @@ it.each([
         'OCO_API_KEY=test-global-key'
       ]);
       const savedConfig = readFileSync(configPath, 'utf8');
-      if (envFile) writeFileSync(resolve(homeDir, '.env'), envFile);
 
       const oco = await runCli(['--yes'], {
         cwd: homeDir,
-        env: { HOME: homeDir, ...env }
+        env: { HOME: homeDir, OCO_AI_PROVIDER: 'requesty' }
       });
 
       expect(await waitForExit(oco)).toBe(1);
@@ -1536,52 +1670,38 @@ it.each([
   }
 );
 
-it.each([
-  { source: 'the shell', env: { OCO_AI_PROVIDER: 'requesty' } },
-  {
-    source: 'the repository .env file',
-    envFile: 'OCO_AI_PROVIDER=requesty\n'
+it('prepare-commit-msg hook reports a removed shell provider without a key', async () => {
+  const { gitDir, cleanup } = await prepareEnvironment();
+  const homeDir = await prepareTempDir();
+  const hookPath = resolve(gitDir, '.git/hooks/prepare-commit-msg');
+  const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+  const originalMessage = '# existing\n';
+
+  try {
+    writeGlobalConfig(homeDir, ['OCO_AI_PROVIDER=openai']);
+    await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
+    const setHook = await runCli(['hook', 'set'], {
+      cwd: gitDir,
+      env: { HOME: homeDir }
+    });
+    expect(await waitForExit(setHook)).toBe(0);
+    writeFileSync(messageFile, originalMessage);
+
+    const hookRun = await runProcess(hookPath, [messageFile], {
+      cwd: gitDir,
+      env: { HOME: homeDir, OCO_AI_PROVIDER: 'requesty' }
+    });
+
+    expect(await waitForExit(hookRun)).toBe(0);
+    expect(hookRun.getStdallStr()).toContain(
+      'OCO_API_URL=https://router.requesty.ai/v1'
+    );
+    expect(readFileSync(messageFile, 'utf8')).toBe(originalMessage);
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+    await cleanup();
   }
-])(
-  'prepare-commit-msg hook reports a removed provider from $source without a key',
-  async ({ env = {}, envFile }) => {
-    const { gitDir, cleanup } = await prepareEnvironment();
-    const homeDir = await prepareTempDir();
-    const hookPath = resolve(gitDir, '.git/hooks/prepare-commit-msg');
-    const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
-    const originalMessage = '# existing\n';
-
-    try {
-      writeGlobalConfig(homeDir, ['OCO_AI_PROVIDER=openai']);
-      if (envFile) writeFileSync(resolve(gitDir, '.env'), envFile);
-      await prepareRepo(
-        gitDir,
-        { 'index.ts': 'export {};\n' },
-        { stage: true }
-      );
-      const setHook = await runCli(['hook', 'set'], {
-        cwd: gitDir,
-        env: { HOME: homeDir }
-      });
-      expect(await waitForExit(setHook)).toBe(0);
-      writeFileSync(messageFile, originalMessage);
-
-      const hookRun = await runProcess(hookPath, [messageFile], {
-        cwd: gitDir,
-        env: { HOME: homeDir, ...env }
-      });
-
-      expect(await waitForExit(hookRun)).toBe(0);
-      expect(hookRun.getStdallStr()).toContain(
-        'OCO_API_URL=https://router.requesty.ai/v1'
-      );
-      expect(readFileSync(messageFile, 'utf8')).toBe(originalMessage);
-    } finally {
-      rmSync(homeDir, { force: true, recursive: true });
-      await cleanup();
-    }
-  }
-);
+});
 
 it('prepare-commit-msg hook does not send the key of a removed provider', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();

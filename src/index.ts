@@ -48,16 +48,8 @@ export interface GenerateCommitMessageOptions {
   fullGitMojiSpec?: boolean;
 }
 
-const PROVIDERS: string[] = Object.values(OCO_AI_PROVIDER_ENUM);
-
 const resolveConfig = (config: OpenCommitConfig): ConfigType => {
   const provider = config.OCO_AI_PROVIDER ?? DEFAULT_CONFIG.OCO_AI_PROVIDER;
-  if (!PROVIDERS.includes(provider)) {
-    throw new Error(
-      `OCO_AI_PROVIDER "${provider}" is not supported. Supported providers: ${PROVIDERS.join(', ')}.`
-    );
-  }
-
   // The other engines apply OCO_PROXY to their own clients, but the gemini SDK
   // always uses the global fetch.
   if (config.OCO_PROXY?.trim() && provider === OCO_AI_PROVIDER_ENUM.GEMINI) {

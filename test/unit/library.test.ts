@@ -288,6 +288,41 @@ describe('generateCommitMessage', () => {
     );
   });
 
+  it.each(['openai', 'anthropic', 'mistral'])(
+    'does not send keys from the environment with the provider %s',
+    async (provider) => {
+      Object.assign(process.env, {
+        OPENAI_API_KEY: 'env-openai-key',
+        ANTHROPIC_API_KEY: 'env-anthropic-key',
+        MISTRAL_API_KEY: 'env-mistral-key'
+      });
+
+      await expect(
+        generateCommitMessage(DIFF, {
+          config: {
+            OCO_AI_PROVIDER: provider,
+            OCO_API_URL: apiUrl,
+            OCO_MODEL: 'test-model'
+          }
+        })
+      ).rejects.toThrow();
+      expect(requests).toEqual([]);
+    }
+  );
+
+  it('removes control characters and keeps newlines and tabs', async () => {
+    respond = () =>
+      completion(
+        'fix: \u001b]0;title\u0007rename \u009b31mport\u007f\r\n\n- one\n\u0000- two'
+      );
+
+    const message = await generateCommitMessage(DIFF, {
+      config: { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl }
+    });
+
+    expect(message).toBe('fix: ]0;titlerename 31mport\n\n- one\n- two');
+  });
+
   it('rejects provider errors without interactive recovery', async () => {
     respond = () => ({
       status: 404,
