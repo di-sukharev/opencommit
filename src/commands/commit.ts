@@ -1,5 +1,4 @@
 import {
-  text,
   confirm,
   intro,
   isCancel,
@@ -158,6 +157,37 @@ const createCommit = async (commitMessage: string, extraArgs: string[]) => {
   }
 };
 
+// Git opens its own editor with only the message. The scissors cleanup keeps
+// lines that start with the comment character. Without the status, git adds no
+// help text, and the text that a hook appends stays in the message.
+const editAndCommit = async (commitMessage: string, extraArgs: string[]) => {
+  // Like git, ignore the interrupts that some editors send.
+  const ignoreInterrupt = () => {};
+  process.on('SIGINT', ignoreInterrupt);
+
+  try {
+    await execa(
+      'git',
+      [
+        'commit',
+        '-m',
+        commitMessage,
+        '--edit',
+        '--cleanup=scissors',
+        '--no-status',
+        ...extraArgs.filter((arg) => arg !== '--no-edit')
+      ],
+      { stdio: 'inherit' }
+    );
+  } catch (error) {
+    exitWithGitError('Nothing was committed', error);
+  } finally {
+    process.off('SIGINT', ignoreInterrupt);
+  }
+
+  outro(`${chalk.green('✔')} Successfully committed`);
+};
+
 // Check for the presence of message templates
 const checkMessageTemplate = (extraArgs: string[]): string | false => {
   for (const key in extraArgs) {
@@ -285,18 +315,8 @@ ${chalk.grey('——————————————————')}`
     return;
   }
 
-  if (userAction === 'Edit') {
-    const textResponse = await text({
-      message: 'Please edit the commit message: (press Enter to continue)',
-      initialValue: commitMessage
-    });
-
-    if (isCancel(textResponse)) process.exit(1);
-
-    commitMessage = textResponse.toString();
-  }
-
-  await createCommit(commitMessage, extraArgs);
+  if (userAction === 'Edit') await editAndCommit(commitMessage, extraArgs);
+  else await createCommit(commitMessage, extraArgs);
 
   const [, pushError] = await trytm(offerPush());
   if (pushError) {

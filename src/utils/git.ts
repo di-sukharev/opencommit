@@ -6,18 +6,12 @@ import { homedir } from 'os';
 import { outro, spinner } from '@clack/prompts';
 
 /**
- * Returns what git printed, or the reason why git did not start. The message
- * of an execa error also has the whole command line, so it can be very long.
+ * Returns what git printed, or the reason why it failed without output. It
+ * leaves out the command line, which can have a message or many paths.
  */
 export const getGitErrorOutput = (error: unknown): string => {
-  const { all, stderr, originalMessage, exitCode, message } =
-    error as ExecaError;
-  return (
-    all?.trim() ||
-    stderr?.trim() ||
-    originalMessage ||
-    (exitCode === undefined ? message : `git exited with code ${exitCode}`)
-  );
+  const { all, stderr, command, message } = error as ExecaError;
+  return all?.trim() || stderr?.trim() || message.replace(`: ${command}`, '');
 };
 
 export const assertGitRepo = async () => {

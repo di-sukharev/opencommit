@@ -77,6 +77,112 @@ const confirmMessage = async (oco: Cli) => {
   oco.userEvent.keyboard('[Enter]');
 };
 
+describe('editing the message', () => {
+  it.each([undefined, ';', 'auto'])(
+    'commits the whole message from the git editor with core.commentChar=%s',
+    async (commentChar) => {
+      const generated = '#12 add a greeting\n\n; first reason\n# last reason';
+      const edited = `${generated}\n\nRefs: #13`;
+      const { gitDir, tempDir, env } = await prepare({ response: generated });
+      await stageGreeting(gitDir);
+      if (commentChar) {
+        await runGit(['config', 'core.commentChar', commentChar], gitDir);
+      }
+      const shown = resolve(tempDir, 'shown');
+
+      const oco = await runCli([], {
+        cwd: gitDir,
+        env: {
+          ...env,
+          ...writeEditor(
+            tempDir,
+            `cp "$1" '${shown}'\nprintf '\\nRefs: #13\\n' >> "$1"\n`
+          )
+        }
+      });
+      await chooseEdit(oco);
+
+      expect(await waitForExit(oco)).toBe(0);
+      expect(readFileSync(shown, 'utf8').trim()).toBe(generated);
+      expect(await getHeadCommitMessage(gitDir)).toBe(edited);
+    }
+  );
+
+  it('keeps git arguments and hooks', async () => {
+    const { gitDir, tempDir, env } = await prepare();
+    await stageGreeting(gitDir);
+    writeGitHook(
+      gitDir,
+      'prepare-commit-msg',
+      'printf "\\nFrom: prepare-commit-msg\\n" >> "$1"'
+    );
+    writeGitHook(gitDir, 'commit-msg', 'printf "From: commit-msg\\n" >> "$1"');
+
+    const oco = await runCli(['--signoff', '--no-edit'], {
+      cwd: gitDir,
+      env: {
+        ...env,
+        ...writeEditor(tempDir, 'printf "From: editor\\n" >> "$1"\n')
+      }
+    });
+    await chooseEdit(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(await getHeadCommitMessage(gitDir)).toBe(
+      [
+        MESSAGE,
+        '',
+        'Signed-off-by: Test User <test@example.com>',
+        '',
+        'From: prepare-commit-msg',
+        'From: editor',
+        'From: commit-msg'
+      ].join('\n')
+    );
+  });
+
+  it('keeps the editor open when it sends an interrupt', async () => {
+    const { gitDir, tempDir, env } = await prepare();
+    await stageGreeting(gitDir);
+    const preload = resolve(tempDir, 'preload.cjs');
+    writeFileSync(preload, 'process.env.OCO_PID = process.pid;\n');
+
+    const oco = await runCli([], {
+      cwd: gitDir,
+      env: {
+        ...env,
+        NODE_OPTIONS: `--require ${JSON.stringify(preload)}`,
+        ...writeEditor(
+          tempDir,
+          'kill -INT "$OCO_PID"\nsleep 1\necho "Refs: #13" >> "$1"\n'
+        )
+      }
+    });
+    await chooseEdit(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(await getHeadCommitMessage(gitDir)).toBe(`${MESSAGE}\nRefs: #13`);
+  });
+
+  it.each([
+    ['empties the message', ': > "$1"'],
+    ['aborts the editor', 'exit 1']
+  ])('commits nothing when the user %s', async (_, script) => {
+    const { gitDir, tempDir, env } = await prepare();
+    await stageGreeting(gitDir);
+
+    const oco = await runCli([], {
+      cwd: gitDir,
+      env: { ...env, ...writeEditor(tempDir, `${script}\n`) }
+    });
+    await chooseEdit(oco);
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toMatch(/nothing was committed/i);
+    await assertGitStatus(gitDir, 'A  index.ts');
+  });
+});
+
 describe('errors', () => {
   it('shows the output of a failed git commit instead of a provider error', async () => {
     const { gitDir, env } = await prepare();
