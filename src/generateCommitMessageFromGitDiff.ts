@@ -7,18 +7,13 @@ import {
   getConfig,
   setGlobalConfig,
   getGlobalConfig,
-  MODEL_LIST,
   OCO_AI_PROVIDER_ENUM,
   RECOMMENDED_MODELS
 } from './commands/config';
 import { isGroqReasoningModel } from './engine/groq';
 import { getMainCommitPrompt } from './prompts';
 import { getEngine } from './utils/engine';
-import {
-  isModelNotFoundError,
-  getSuggestedModels,
-  ModelNotFoundError
-} from './utils/errors';
+import { isModelNotFoundError, getSuggestedModels } from './utils/errors';
 import { GenerateCommitMessageErrorEnum } from './utils/generateCommitMessageErrors';
 import { mergeDiffs } from './utils/mergeDiffs';
 import {
@@ -470,7 +465,3 @@ export const getCommitMessageTasksFromFileDiffs = async (
 
   return commitMessageTasks;
 };
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}

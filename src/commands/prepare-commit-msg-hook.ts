@@ -5,13 +5,11 @@ import { intro, outro, spinner } from '@clack/prompts';
 
 import { generateCommitMessageByDiff } from '../generateCommitMessageFromGitDiff';
 import {
-  getChangedFiles,
   getCommentChar,
   getCurrentBranch,
   getDiff,
   getGitErrorOutput,
-  getStagedFiles,
-  gitAdd
+  getStagedFiles
 } from '../utils/git';
 import { getProviderConfigRequirement } from '../utils/provider';
 import { addTicketReference } from '../utils/ticketReference';
@@ -36,9 +34,7 @@ const getHelp = (instruction: string, commentChar: string): string =>
     commentChar
   );
 
-export const prepareCommitMessageHook = async (
-  isStageAllFlag: Boolean = false
-) => {
+export const prepareCommitMessageHook = async () => {
   try {
     if (!messageFilePath) {
       throw new Error(
@@ -47,16 +43,6 @@ export const prepareCommitMessageHook = async (
     }
 
     if (commitSource) return;
-
-    if (isStageAllFlag) {
-      const changedFiles = await getChangedFiles();
-
-      if (changedFiles) await gitAdd({ files: changedFiles });
-      else {
-        outro('No changes detected, write some code and run `oco` again');
-        process.exit(1);
-      }
-    }
 
     const staged = await getStagedFiles();
 
