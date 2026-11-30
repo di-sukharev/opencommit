@@ -1342,25 +1342,29 @@ it('keeps the global provider key when a repository provider has a legacy key', 
 });
 
 it.each([
-  ['aimlapi', 'https://api.aimlapi.com/v1'],
-  ['orcarouter', 'https://api.orcarouter.ai/v1'],
-  ['cheaperinference', 'https://api.cheaperinference.com/v1'],
-  ['requesty', 'https://router.requesty.ai/v1'],
-  ['atlascloud', 'https://api.atlascloud.ai/v1'],
-  ['uberllm', 'https://api.uberllm.dev/v1'],
-  ['trustedrouter', 'https://api.trustedrouter.com/v1'],
-  ['aigrow', 'https://aigrow.gg/v1']
+  ['aimlapi', 'https://api.aimlapi.com/v1', 'openai/gpt-4o'],
+  ['orcarouter', 'https://api.orcarouter.ai/v1', 'orcarouter/auto'],
+  ['cheaperinference', 'https://api.cheaperinference.com/v1', 'gpt-5.4-mini'],
+  ['requesty', 'https://router.requesty.ai/v1', 'openai/gpt-4o-mini'],
+  ['atlascloud', 'https://api.atlascloud.ai/v1', 'qwen/qwen3.5-397b-a17b'],
+  ['uberllm', 'https://api.uberllm.dev/v1', 'deepseek/deepseek-v3.2'],
+  [
+    'trustedrouter',
+    'https://api.trustedrouter.com/v1',
+    'deepseek/deepseek-v4-flash'
+  ],
+  ['aigrow', 'https://aigrow.gg/v1', 'claude-haiku-5.5']
 ])(
-  'migrates a global %s config to the openai provider at %s',
-  async (provider, apiUrl) => {
+  'migrates a global %s config to the openai provider at %s with %s',
+  async (provider, apiUrl, model) => {
     const homeDir = await prepareTempDir();
 
     try {
-      // The setup wizard config of a removed provider, without migration records.
+      // A removed provider that used its default model, without migration
+      // records.
       const configPath = writeGlobalConfig(homeDir, [
         `OCO_AI_PROVIDER=${provider}`,
-        `OCO_API_KEY=test-${provider}-key`,
-        'OCO_MODEL=vendor/test-model'
+        `OCO_API_KEY=test-${provider}-key`
       ]);
 
       const oco = await runCli([], { cwd: homeDir, env: { HOME: homeDir } });
@@ -1370,7 +1374,7 @@ it.each([
         OCO_AI_PROVIDER: 'openai',
         OCO_API_URL: apiUrl,
         OCO_API_KEY: `test-${provider}-key`,
-        OCO_MODEL: 'vendor/test-model'
+        OCO_MODEL: model
       });
     } finally {
       rmSync(homeDir, { force: true, recursive: true });

@@ -10,6 +10,7 @@ import { COMMANDS } from './ENUMS';
 import { TEST_MOCK_TYPES } from '../engine/testAi';
 import { getI18nLocal, i18n } from '../i18n';
 import {
+  getRemovedProvider,
   getRemovedProviderMessage,
   OCO_AI_PROVIDER_ENUM,
   sendsApiKeyToApiUrl
@@ -1111,7 +1112,7 @@ export const updateGlobalConfig = (
   // The openai provider replaces a removed provider only together with a URL.
   // Without a URL, the saved gateway key would go to OpenAI.
   const replacesRemovedProvider =
-    getRemovedProviderMessage(globalConfig.OCO_AI_PROVIDER) &&
+    getRemovedProvider(globalConfig.OCO_AI_PROVIDER) &&
     changes.OCO_AI_PROVIDER === OCO_AI_PROVIDER_ENUM.OPENAI &&
     changes.OCO_API_URL;
   const config = replacesRemovedProvider
