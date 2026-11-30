@@ -10,11 +10,11 @@ import {
 } from '@commitlint/types';
 
 import { ConfigType } from '../../commands/config';
-import { i18n, I18nLocals } from '../../i18n';
 import {
   DIFF_LINES_INSTRUCTION,
   IDENTITY,
-  INIT_DIFF_PROMPT
+  INIT_DIFF_PROMPT,
+  userInputCodeContext
 } from '../../prompts';
 import { getGitMojiPositionInstruction } from '../../utils/gitmoji';
 import { ConsistencyPrompt } from './types';
@@ -139,7 +139,7 @@ const rulesPrompts: {
   'scope-empty': (applicable: string) =>
     llmReadableRules.emptyRule('scope', applicable, undefined),
   'scope-enum': (applicable: string, value: string | Array<string>) =>
-    llmReadableRules.enumRule('type', applicable, value),
+    llmReadableRules.enumRule('scope', applicable, value),
   'scope-max-length': (applicable: string, value: string) =>
     llmReadableRules.maxLengthRule('scope', applicable, value),
   'scope-min-length': (applicable: string, value: string) =>
@@ -275,6 +275,7 @@ const INIT_MAIN_PROMPT = (
   language: string,
   prompts: string[],
   useGitMoji: boolean,
+  context: string,
   config: ConfigType
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam => ({
   role: 'system',
@@ -314,7 +315,8 @@ You will strictly follow the following conventions to generate the content of th
 - ${prompts.join('\n- ')}
 
 The conventions refers to the following structure of commit message:
-${getStructureOfCommit(config.OCO_OMIT_SCOPE)}`
+${getStructureOfCommit(config.OCO_OMIT_SCOPE)}
+${userInputCodeContext(context)}`
 });
 
 export const commitlintPrompts = {
