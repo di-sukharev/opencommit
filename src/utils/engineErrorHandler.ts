@@ -159,6 +159,10 @@ export function normalizeEngineError(
       return error instanceof Error ? error : new Error(message);
 
     case 429:
+      // OpenAI also uses 429 for a spent quota, which a retry cannot fix.
+      if ((error as any)?.code === 'insufficient_quota') {
+        return new InsufficientCreditsError(provider, message);
+      }
       const retryAfter = getRetryAfter(error);
       return new RateLimitError(provider, retryAfter, message);
 
