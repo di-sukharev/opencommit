@@ -393,6 +393,24 @@ describe('generateCommitMessage', () => {
         expect(requests).toHaveLength(1);
       }
     );
+
+    // The Azure SDK accepts only HTTPS URLs, and the API double has no
+    // certificate. The TLS handshake fails, but the connection shows the route.
+    it('for azure', async () => {
+      await expect(
+        generateCommitMessage(DIFF, {
+          config: {
+            OCO_AI_PROVIDER: 'azure',
+            OCO_API_KEY: 'library-key',
+            OCO_API_URL: `https://${apiHost}`,
+            ...configure()
+          }
+        })
+      ).rejects.toThrow('wrong version number');
+
+      expect(proxy.targets).toEqual(usesProxy ? [apiHost] : []);
+      expect(connections).toBe(1);
+    });
   });
 
   it('warns once about an unsupported HTTPS_PROXY', async () => {
@@ -416,7 +434,7 @@ describe('generateCommitMessage', () => {
     }
   });
 
-  it.each(['openai', 'mistral', 'anthropic', 'ollama'])(
+  it.each(['openai', 'mistral', 'anthropic', 'ollama', 'azure'])(
     'rejects an unsupported OCO_PROXY for %s',
     async (provider) => {
       const error = await generateCommitMessage(DIFF, {
@@ -448,16 +466,16 @@ describe('generateCommitMessage', () => {
       { OCO_LANGUAGE: 'Klingon' },
       'OCO_LANGUAGE "Klingon" is not supported.'
     ],
-    ...['gemini', 'azure'].map((provider) => [
-      `OCO_PROXY with the ${provider} provider`,
+    [
+      'OCO_PROXY with the gemini provider',
       DIFF,
       {
-        OCO_AI_PROVIDER: provider,
+        OCO_AI_PROVIDER: 'gemini',
         OCO_API_URL: CLOSED_URL,
         OCO_PROXY: CLOSED_URL
       },
-      `OCO_PROXY is not supported with OCO_AI_PROVIDER "${provider}".`
-    ])
+      'OCO_PROXY is not supported with OCO_AI_PROVIDER "gemini".'
+    ]
   ])('rejects %s', async (_, diff, config, error) => {
     await expect(generateCommitMessage(diff, { config })).rejects.toThrow(
       error
