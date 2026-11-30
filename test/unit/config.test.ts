@@ -130,7 +130,8 @@ describe('config', () => {
         OCO_TICKET_FROM_BRANCH: 'true',
         OCO_OMIT_SCOPE: 'true',
         OCO_REASONING: 'true',
-        OCO_REASONING_MAX_TOKENS: '2048'
+        OCO_REASONING_MAX_TOKENS: '2048',
+        OCO_OLLAMA_THINK: 'false'
       });
 
       const config = getConfig({
@@ -150,6 +151,7 @@ describe('config', () => {
       expect(config.OCO_OMIT_SCOPE).toEqual(true);
       expect(config.OCO_REASONING).toEqual(true);
       expect(config.OCO_REASONING_MAX_TOKENS).toEqual(2048);
+      expect(config.OCO_OLLAMA_THINK).toEqual(false);
     });
 
     it.each([
@@ -798,7 +800,8 @@ describe('config', () => {
           [CONFIG_KEYS.OCO_TICKET_FROM_BRANCH, 'true'],
           [CONFIG_KEYS.OCO_ONE_LINE_COMMIT, 'false'],
           [CONFIG_KEYS.OCO_REASONING, 'true'],
-          [CONFIG_KEYS.OCO_REASONING_MAX_TOKENS, '1024']
+          [CONFIG_KEYS.OCO_REASONING_MAX_TOKENS, '1024'],
+          [CONFIG_KEYS.OCO_OLLAMA_THINK, 'false']
         ],
         globalConfigFile.filePath
       );
@@ -815,6 +818,7 @@ describe('config', () => {
       expect(config.OCO_ONE_LINE_COMMIT).toEqual(false);
       expect(config.OCO_REASONING).toEqual(true);
       expect(config.OCO_REASONING_MAX_TOKENS).toEqual(1024);
+      expect(config.OCO_OLLAMA_THINK).toEqual(false);
     });
 
     it('should throw an error for unsupported config keys', async () => {

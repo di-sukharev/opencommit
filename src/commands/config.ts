@@ -815,6 +815,7 @@ export const configValidators = {
       typeof value === 'boolean',
       'Must be true or false'
     );
+    return value;
   }
 };
 
@@ -992,6 +993,7 @@ const getEnvConfig = (env: NodeJS.ProcessEnv) => {
     OCO_OMIT_SCOPE: parseConfigVarValue(env.OCO_OMIT_SCOPE),
     OCO_REASONING_MAX_TOKENS: parseConfigVarValue(env.OCO_REASONING_MAX_TOKENS),
     OCO_REASONING: parseConfigVarValue(env.OCO_REASONING),
+    OCO_OLLAMA_THINK: parseConfigVarValue(env.OCO_OLLAMA_THINK),
 
     OCO_GITPUSH: parseConfigVarValue(env.OCO_GITPUSH), // todo: deprecate
     OCO_HOOK_AUTO_UNCOMMENT:
