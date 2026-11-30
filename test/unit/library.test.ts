@@ -328,6 +328,33 @@ describe('generateCommitMessage', () => {
     expect(requests.length).toBeGreaterThan(1);
   });
 
+  it.each([
+    { name: 'the API key', config: {}, authorization: 'Bearer library-key' },
+    {
+      name: 'no key when none is set',
+      config: { OCO_API_KEY: undefined },
+      authorization: undefined
+    },
+    {
+      name: 'a custom authorization header instead of the key',
+      config: { OCO_API_CUSTOM_HEADERS: '{"authorization":"Basic custom"}' },
+      authorization: 'Basic custom'
+    }
+  ])('sends Ollama $name', async ({ config, authorization }) => {
+    respond = () => PROVIDER_RESPONSES.ollama;
+
+    await generateCommitMessage(DIFF, {
+      config: {
+        OCO_AI_PROVIDER: 'ollama',
+        OCO_API_KEY: 'library-key',
+        OCO_API_URL: apiUrl,
+        ...config
+      }
+    });
+
+    expect(requests[0].authorization).toBe(authorization);
+  });
+
   describe.each([
     {
       route: 'through OCO_PROXY despite NO_PROXY',

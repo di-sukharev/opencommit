@@ -23,9 +23,10 @@ export class OllamaEngine implements AiEngine {
     const baseUrl = config.baseURL || DEFAULT_OLLAMA_URL;
     this.chatUrl = `${baseUrl}${OLLAMA_CHAT_PATH}`;
 
-    // Combine base headers with custom headers
+    // Custom headers take precedence over the base headers and the API key.
     const headers = {
       'Content-Type': 'application/json',
+      ...(config.apiKey && { Authorization: `Bearer ${config.apiKey}` }),
       ...config.customHeaders
     };
 
