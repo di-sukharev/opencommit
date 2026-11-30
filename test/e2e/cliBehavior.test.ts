@@ -1528,6 +1528,97 @@ it.each([
   }
 );
 
+it.each([
+  {
+    source: 'the shell and the global config',
+    globalProvider: 'requesty',
+    env: { OCO_AI_PROVIDER: 'requesty' }
+  },
+  {
+    source: 'the repository .env file without a key',
+    globalProvider: 'openai',
+    envFile: 'OCO_AI_PROVIDER=requesty\n'
+  }
+])(
+  'reports a removed provider from $source before migrations and key checks',
+  async ({ globalProvider, env = {}, envFile }) => {
+    const homeDir = await prepareTempDir();
+
+    try {
+      const configPath = writeGlobalConfig(homeDir, [
+        `OCO_AI_PROVIDER=${globalProvider}`,
+        'OCO_API_KEY=test-global-key'
+      ]);
+      const savedConfig = readFileSync(configPath, 'utf8');
+      if (envFile) writeFileSync(resolve(homeDir, '.env'), envFile);
+
+      const oco = await runCli(['--yes'], {
+        cwd: homeDir,
+        env: { HOME: homeDir, ...env }
+      });
+
+      expect(await waitForExit(oco)).toBe(1);
+      expect(oco.getStdallStr()).toContain(
+        'OCO_API_URL=https://router.requesty.ai/v1'
+      );
+      expect(oco.getStdallStr()).toContain('OCO_MODEL=openai/gpt-4o-mini');
+      expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
+      expect(existsSync(resolve(homeDir, '.opencommit_migrations'))).toBe(
+        false
+      );
+    } finally {
+      rmSync(homeDir, { force: true, recursive: true });
+    }
+  }
+);
+
+it.each([
+  { source: 'the shell', env: { OCO_AI_PROVIDER: 'requesty' } },
+  {
+    source: 'the repository .env file',
+    envFile: 'OCO_AI_PROVIDER=requesty\n'
+  }
+])(
+  'prepare-commit-msg hook reports a removed provider from $source without a key',
+  async ({ env = {}, envFile }) => {
+    const { gitDir, cleanup } = await prepareEnvironment();
+    const homeDir = await prepareTempDir();
+    const hookPath = resolve(gitDir, '.git/hooks/prepare-commit-msg');
+    const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+    const originalMessage = '# existing\n';
+
+    try {
+      writeGlobalConfig(homeDir, ['OCO_AI_PROVIDER=openai']);
+      if (envFile) writeFileSync(resolve(gitDir, '.env'), envFile);
+      await prepareRepo(
+        gitDir,
+        { 'index.ts': 'export {};\n' },
+        { stage: true }
+      );
+      const setHook = await runCli(['hook', 'set'], {
+        cwd: gitDir,
+        env: { HOME: homeDir }
+      });
+      expect(await waitForExit(setHook)).toBe(0);
+      writeFileSync(messageFile, originalMessage);
+
+      const hookRun = await runProcess(hookPath, [messageFile], {
+        cwd: gitDir,
+        env: { HOME: homeDir, ...env }
+      });
+
+      expect(await waitForExit(hookRun)).toBe(0);
+      expect(hookRun.getStdallStr()).toContain(
+        'OCO_API_URL=https://router.requesty.ai/v1'
+      );
+      expect(readFileSync(messageFile, 'utf8')).toBe(originalMessage);
+    } finally {
+      rmSync(homeDir, { force: true, recursive: true });
+      await cleanup();
+    }
+  }
+);
+
 it('prepare-commit-msg hook does not send the key of a removed provider', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();

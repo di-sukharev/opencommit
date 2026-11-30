@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { outro } from '@clack/prompts';
+import chalk from 'chalk';
 import { cli } from 'cleye';
 
 import packageJSON from '../package.json' with { type: 'json' };
@@ -18,6 +20,7 @@ import {
 import { modelsCommand } from './commands/models';
 import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
 import { runMigrations } from './migrations/_run.js';
+import { getRemovedProviderMessage } from './utils/provider';
 import { stripOcoFlags } from './utils/stripOcoFlags';
 
 const config = getConfig();
@@ -63,6 +66,16 @@ cli(
     if (await isHookCalled()) {
       await prepareCommitMessageHook();
       return;
+    }
+
+    // Migrations replace a removed provider only in the global config. Without
+    // it, getConfig returns the provider of the shell or repository .env file.
+    const removedProviderMessage = getRemovedProviderMessage(
+      getConfig({ globalPath: '' }).OCO_AI_PROVIDER
+    );
+    if (removedProviderMessage) {
+      outro(`${chalk.red('✖')} ${removedProviderMessage}`);
+      process.exit(1);
     }
 
     await runMigrations();
