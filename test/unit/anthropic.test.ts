@@ -34,7 +34,6 @@ describe('AnthropicEngine', () => {
     ['claude-haiku-4-5-20251001', undefined],
     ['claude-sonnet-4-5-20250929', undefined],
     ['claude-sonnet-4-6', undefined],
-    ['claude-opus-4-8', undefined],
     ['custom-proxy-model', 0.1]
   ])('preserves the existing request for %s', async (model, topP) => {
     const engine = new AnthropicEngine({ ...baseConfig, model });
@@ -82,6 +81,78 @@ describe('AnthropicEngine', () => {
         max_tokens: maxTokensOutput,
         thinking: { type: 'disabled' }
       });
+    }
+  );
+
+  it.each([
+    ['claude-opus-4-7', { thinking: { type: 'disabled' } }],
+    ['claude-opus-4-8', { thinking: { type: 'disabled' } }],
+    ['claude-sonnet-5', { thinking: { type: 'disabled' } }],
+    ['claude-opus-5', { thinking: { type: 'disabled' } }],
+    ['claude-sonnet-5-5', { thinking: { type: 'between_tools' } }]
+  ])(
+    'turns thinking off without sampling params for %s',
+    async (model, thinking) => {
+      const engine = new AnthropicEngine({ ...baseConfig, model });
+      const create = mockResponse(engine, {
+        content: [{ type: 'text', text: 'fix: support current models' }],
+        stop_reason: 'end_turn'
+      });
+
+      await engine.generateCommitMessage(messages);
+
+      expect(create).toHaveBeenCalledWith({
+        model,
+        system: 'system message',
+        messages: [messages[1]],
+        max_tokens: baseConfig.maxTokensOutput,
+        ...thinking
+      });
+    }
+  );
+
+  it.each([
+    'claude-opus-5-5',
+    'claude-fable-5',
+    'claude-fable-5-2',
+    'claude-mythos-5-2'
+  ])('leaves room for the thinking that %s always does', async (model) => {
+    const engine = new AnthropicEngine({
+      ...baseConfig,
+      model,
+      tokensMaxReasoning: 2000
+    });
+    const create = mockResponse(engine, {
+      content: [{ type: 'text', text: 'fix: support thinking models' }],
+      stop_reason: 'end_turn'
+    });
+
+    await engine.generateCommitMessage(messages);
+
+    expect(create).toHaveBeenCalledWith({
+      model,
+      system: 'system message',
+      messages: [messages[1]],
+      max_tokens: baseConfig.maxTokensOutput + 2000,
+      output_config: { effort: 'low' }
+    });
+  });
+
+  it.each(['claude-opus-4-8', 'claude-sonnet-5-5', 'claude-opus-5-5'])(
+    'does not commit a truncated or refused response of %s',
+    async (model) => {
+      const engine = new AnthropicEngine({ ...baseConfig, model });
+      const content = [{ type: 'text', text: 'fix: should not be committed' }];
+
+      mockResponse(engine, { content, stop_reason: 'max_tokens' });
+      await expect(engine.generateCommitMessage(messages)).rejects.toThrow(
+        'OCO_TOKENS_MAX_OUTPUT'
+      );
+
+      mockResponse(engine, { content, stop_reason: 'refusal' });
+      await expect(engine.generateCommitMessage(messages)).rejects.toThrow(
+        'refused'
+      );
     }
   );
 
