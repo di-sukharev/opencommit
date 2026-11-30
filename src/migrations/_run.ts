@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { homedir } from 'os';
 import { join as pathJoin } from 'path';
+import { isDeepStrictEqual } from 'util';
 import { migrations } from './_migrations';
 import { outro } from '@clack/prompts';
 import chalk from 'chalk';
@@ -59,8 +60,7 @@ export const runMigrations = async () => {
   }
 
   const completedMigrations = getCompletedMigrations();
-
-  let isMigrated = false;
+  const initialConfig = getGlobalConfig();
 
   for (const migration of migrations) {
     if (!completedMigrations.includes(migration.name)) {
@@ -77,12 +77,10 @@ export const runMigrations = async () => {
         );
         process.exit(1);
       }
-
-      isMigrated = true;
     }
   }
 
-  if (isMigrated) {
+  if (!isDeepStrictEqual(getGlobalConfig(), initialConfig)) {
     outro(
       `${chalk.green(
         '✔'

@@ -9,9 +9,12 @@ import { join as pathJoin, resolve as pathResolve } from 'path';
 import { COMMANDS } from './ENUMS';
 import { TEST_MOCK_TYPES } from '../engine/testAi';
 import { getI18nLocal, i18n } from '../i18n';
+import { omitUndefined } from '../utils/omitUndefined';
 import {
+  getRemovedProvider,
   getRemovedProviderMessage,
-  OCO_AI_PROVIDER_ENUM
+  OCO_AI_PROVIDER_ENUM,
+  sendsApiKeyToApiUrl
 } from '../utils/provider';
 
 export { OCO_AI_PROVIDER_ENUM } from '../utils/provider';
@@ -782,6 +785,7 @@ export const configValidators = {
       typeof value === 'boolean',
       'Must be true or false'
     );
+    return value;
   }
 };
 
@@ -959,6 +963,7 @@ const getEnvConfig = (env: NodeJS.ProcessEnv) => {
     OCO_OMIT_SCOPE: parseConfigVarValue(env.OCO_OMIT_SCOPE),
     OCO_REASONING_MAX_TOKENS: parseConfigVarValue(env.OCO_REASONING_MAX_TOKENS),
     OCO_REASONING: parseConfigVarValue(env.OCO_REASONING),
+    OCO_OLLAMA_THINK: parseConfigVarValue(env.OCO_OLLAMA_THINK),
 
     OCO_GITPUSH: parseConfigVarValue(env.OCO_GITPUSH), // todo: deprecate
     OCO_HOOK_AUTO_UNCOMMENT:
@@ -1072,11 +1077,17 @@ export const updateGlobalConfig = (
     );
   }
 
-  const config = getProviderConfigFallback(
-    globalConfig,
-    changes.OCO_AI_PROVIDER
-  );
-  setGlobalConfig({ ...config, ...changes }, configPath);
+  // The openai provider replaces a removed provider only together with a URL.
+  // Without a URL, the saved gateway key would go to OpenAI.
+  const replacesRemovedProvider =
+    getRemovedProvider(globalConfig.OCO_AI_PROVIDER) &&
+    changes.OCO_AI_PROVIDER === OCO_AI_PROVIDER_ENUM.OPENAI &&
+    changes.OCO_API_URL;
+  const config = replacesRemovedProvider
+    ? globalConfig
+    : getProviderConfigFallback(globalConfig, changes.OCO_AI_PROVIDER);
+  // An undefined change removes the key. ini would save the text "undefined".
+  setGlobalConfig(omitUndefined({ ...config, ...changes }), configPath);
 };
 
 let sessionApiKey:
@@ -1183,6 +1194,26 @@ export const getConfig = ({
   return cleanConfig as ConfigType;
 };
 
+/** Says which saved URL receives the key of a command that sets no URL. */
+const getKeyDestinationNotice = (
+  changes: Partial<ConfigType>,
+  { OCO_AI_PROVIDER: provider, OCO_API_URL: apiUrl }: Partial<ConfigType>
+): string | undefined => {
+  if (
+    !changes.OCO_API_KEY ||
+    changes.OCO_API_URL ||
+    !apiUrl ||
+    !URL.canParse(apiUrl) ||
+    !sendsApiKeyToApiUrl(provider)
+  ) {
+    return undefined;
+  }
+
+  // The credentials and the query of a URL can contain secrets.
+  const { origin, pathname } = new URL(apiUrl);
+  return `OpenCommit will send this key to the saved URL ${origin}${pathname}. To clear this URL, remove the OCO_API_URL line from ~/.opencommit`;
+};
+
 export const setConfig = (
   keyValues: [key: string, value: string | boolean | number | null][],
   globalConfigPath: string = defaultConfigPath
@@ -1221,6 +1252,12 @@ export const setConfig = (
   updateGlobalConfig(configToSet, globalConfigPath, config.OCO_AI_PROVIDER);
 
   outro(`${chalk.green('✔')} config successfully set`);
+
+  const keyDestinationNotice = getKeyDestinationNotice(
+    configToSet,
+    getGlobalConfig(globalConfigPath)
+  );
+  if (keyDestinationNotice) outro(keyDestinationNotice);
 };
 
 // --- HELP MESSAGE GENERATION ---
@@ -1470,7 +1507,10 @@ export const configCommand = command(
           throw new Error('No config keys specified for set mode');
         }
         await setConfig(
-          keyValues.map((keyValue) => keyValue.split('=') as [string, string])
+          // Split on the first "=" only, because a value can contain more.
+          keyValues.map(
+            (keyValue) => keyValue.split(/=(.*)/s) as [string, string]
+          )
         );
       } else {
         throw new Error(

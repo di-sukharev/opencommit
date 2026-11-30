@@ -1,5 +1,10 @@
+import { APIError } from 'openai';
 import { normalizeEngineError } from '../../src/utils/engineErrorHandler';
-import { ModelNotFoundError } from '../../src/utils/errors';
+import {
+  InsufficientCreditsError,
+  ModelNotFoundError,
+  RateLimitError
+} from '../../src/utils/errors';
 
 describe('normalizeEngineError', () => {
   it('does not classify Anthropic temperature/top_p 400 as model not found', () => {
@@ -18,6 +23,22 @@ describe('normalizeEngineError', () => {
 
     expect(normalized).not.toBeInstanceOf(ModelNotFoundError);
     expect(normalized.message).toContain('temperature');
+  });
+
+  it.each([
+    ['insufficient_quota', InsufficientCreditsError],
+    ['rate_limit_exceeded', RateLimitError]
+  ])('classifies an OpenAI 429 with the code %s', (code, expected) => {
+    const error = APIError.generate(
+      429,
+      { error: { message: 'You exceeded a limit.', type: code, code } },
+      undefined,
+      {}
+    );
+
+    expect(normalizeEngineError(error, 'openai', 'gpt-4o-mini')).toBeInstanceOf(
+      expected
+    );
   });
 
   it('classifies genuine model-not-found errors', () => {

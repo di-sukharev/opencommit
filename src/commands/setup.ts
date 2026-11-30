@@ -176,6 +176,15 @@ async function getApiKey(provider: string): Promise<string | symbol> {
   });
 }
 
+async function getAzureEndpoint(): Promise<string | symbol> {
+  return await text({
+    message: 'Enter your Azure OpenAI endpoint:',
+    placeholder: 'https://<resource>.openai.azure.com',
+    validate: (value) =>
+      URL.canParse(value ?? '') ? undefined : 'A valid URL is required'
+  });
+}
+
 function formatCacheAge(timestamp: number | null): string {
   if (!timestamp) return '';
   const ageMs = Date.now() - timestamp;
@@ -494,6 +503,16 @@ export async function runSetup(): Promise<boolean> {
       return false;
     }
 
+    // Azure has no default endpoint.
+    const apiUrl =
+      provider === OCO_AI_PROVIDER_ENUM.AZURE
+        ? await getAzureEndpoint()
+        : undefined;
+    if (isCancel(apiUrl)) {
+      outro('Setup cancelled');
+      return false;
+    }
+
     const model = await selectModel(provider as string, apiKey as string);
     if (isCancel(model)) {
       outro('Setup cancelled');
@@ -503,8 +522,16 @@ export async function runSetup(): Promise<boolean> {
     config = {
       OCO_AI_PROVIDER: provider,
       OCO_API_KEY: apiKey,
+      OCO_API_URL: apiUrl,
       OCO_MODEL: model
     };
+  }
+
+  // Some flows ask for no URL. Then clear the saved endpoint, because it can
+  // belong to another service, which must not get the new key.
+  if (!config.OCO_API_URL) {
+    config.OCO_API_URL = undefined;
+    config.OCO_API_CUSTOM_HEADERS = undefined;
   }
 
   updateGlobalConfig(config);

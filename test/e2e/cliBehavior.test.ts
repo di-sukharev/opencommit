@@ -1113,6 +1113,162 @@ it('saves provider credentials without displaying them', async () => {
   }
 });
 
+it('config set keeps every = after the first one in a value', async () => {
+  const homeDir = await prepareTempDir();
+  const apiKey = 'test-padded-key==';
+  const apiUrl = 'https://gateway.example/v1?tenant=a&region=b';
+
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [
+        getCliPath(),
+        'config',
+        'set',
+        `OCO_API_KEY=${apiKey}`,
+        `OCO_API_URL=${apiUrl}`,
+        'OCO_API_CUSTOM_HEADERS={"X-Token":"a=b=="}'
+      ],
+      {
+        cwd: homeDir,
+        env: { ...process.env, HOME: homeDir },
+        encoding: 'utf8'
+      }
+    );
+
+    expect(result.status).toBe(0);
+    expect(
+      iniParse(readFileSync(resolve(homeDir, '.opencommit'), 'utf8'))
+    ).toMatchObject({
+      OCO_API_KEY: apiKey,
+      OCO_API_URL: apiUrl,
+      OCO_API_CUSTOM_HEADERS: { 'X-Token': 'a=b==' }
+    });
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
+it('config set names the saved URL that receives a new key and how to clear it', async () => {
+  const homeDir = await prepareTempDir();
+  const env = { HOME: homeDir };
+
+  try {
+    const configPath = writeGlobalConfig(homeDir, [
+      'OCO_AI_PROVIDER=openai',
+      'OCO_API_KEY=test-old-key',
+      'OCO_API_URL=https://user:test-url-secret@gateway.example/v1?token=test-url-secret'
+    ]);
+
+    const setKey = await runCli(['config', 'set', 'OCO_API_KEY=test-new-key'], {
+      cwd: homeDir,
+      env
+    });
+    expect(await waitForExit(setKey)).toBe(0);
+    expect(setKey.getStdallStr()).toContain('https://gateway.example/v1');
+    expect(setKey.getStdallStr()).toContain(
+      'OCO_API_URL line from ~/.opencommit'
+    );
+    expect(setKey.getStdallStr()).not.toMatch(/test-new-key|test-url-secret/);
+
+    const savedConfig = readFileSync(configPath, 'utf8');
+    expect(iniParse(savedConfig)).toMatchObject({
+      OCO_API_KEY: 'test-new-key',
+      OCO_API_URL: expect.stringContaining('gateway.example')
+    });
+
+    writeFileSync(configPath, savedConfig.replace(/^OCO_API_URL=.*$/m, ''));
+    const getUrl = await runCli(['config', 'get', 'OCO_API_URL'], {
+      cwd: homeDir,
+      env
+    });
+    expect(await waitForExit(getUrl)).toBe(0);
+    expect(getUrl.getStdallStr()).toContain('OCO_API_URL=undefined');
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
+it.each([
+  {
+    name: 'the command sets the URL',
+    config: ['OCO_AI_PROVIDER=openai', 'OCO_API_URL=https://old.example/v1'],
+    args: ['OCO_API_KEY=test-new-key', 'OCO_API_URL=https://new.example/v1']
+  },
+  {
+    name: 'the command changes the provider',
+    config: ['OCO_AI_PROVIDER=openai', 'OCO_API_URL=https://old.example/v1'],
+    args: ['OCO_AI_PROVIDER=anthropic', 'OCO_API_KEY=test-new-key']
+  },
+  {
+    name: 'the provider never sends a key to the URL',
+    config: ['OCO_AI_PROVIDER=groq', 'OCO_API_URL=https://old.example/v1'],
+    args: ['OCO_API_KEY=test-new-key']
+  }
+])('config set does not name a saved URL when $name', async (testCase) => {
+  const homeDir = await prepareTempDir();
+
+  try {
+    writeGlobalConfig(homeDir, testCase.config);
+    const oco = await runCli(['config', 'set', ...testCase.args], {
+      cwd: homeDir,
+      env: { HOME: homeDir }
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(oco.getStdallStr()).not.toContain('example/v1');
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
+it.each([
+  {
+    source: 'HTTPS_PROXY',
+    env: { HTTPS_PROXY: 'socks5://127.0.0.1:9', OCO_PROXY: '' },
+    exitCode: 0
+  },
+  {
+    source: 'OCO_PROXY',
+    env: { OCO_PROXY: 'socks5://127.0.0.1:9' },
+    exitCode: 1
+  }
+])(
+  'cli flow reports an unsupported $source and exits with $exitCode',
+  async ({ source, env, exitCode }) => {
+    const { gitDir, cleanup } = await prepareEnvironment();
+    const homeDir = await prepareTempDir();
+    const server = await startMockOpenAiServer('fix(proxy): connect directly');
+
+    try {
+      await prepareRepo(
+        gitDir,
+        { 'index.ts': 'export {};\n' },
+        { stage: true }
+      );
+
+      const oco = await runCli(['--yes'], {
+        cwd: gitDir,
+        env: getMockOpenAiEnv(server.baseUrl, { HOME: homeDir, ...env })
+      });
+
+      expect(await waitForExit(oco)).toBe(exitCode);
+      expect(oco.getStdallStr()).toContain(source);
+      expect(server.requestBodies).toHaveLength(exitCode === 0 ? 1 : 0);
+
+      const setProxy = await runCli(['config', 'set', 'OCO_PROXY=null'], {
+        cwd: homeDir,
+        env: { HOME: homeDir, ...env }
+      });
+      expect(await waitForExit(setProxy)).toBe(0);
+    } finally {
+      await server.cleanup();
+      rmSync(homeDir, { force: true, recursive: true });
+      await cleanup();
+    }
+  }
+);
+
 it('uses a key prompted for a repository provider without saving it globally', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();
@@ -1233,25 +1389,29 @@ it('keeps the global provider key when a repository provider has a legacy key', 
 });
 
 it.each([
-  ['aimlapi', 'https://api.aimlapi.com/v1'],
-  ['orcarouter', 'https://api.orcarouter.ai/v1'],
-  ['cheaperinference', 'https://api.cheaperinference.com/v1'],
-  ['requesty', 'https://router.requesty.ai/v1'],
-  ['atlascloud', 'https://api.atlascloud.ai/v1'],
-  ['uberllm', 'https://api.uberllm.dev/v1'],
-  ['trustedrouter', 'https://api.trustedrouter.com/v1'],
-  ['aigrow', 'https://aigrow.gg/v1']
+  ['aimlapi', 'https://api.aimlapi.com/v1', 'openai/gpt-4o'],
+  ['orcarouter', 'https://api.orcarouter.ai/v1', 'orcarouter/auto'],
+  ['cheaperinference', 'https://api.cheaperinference.com/v1', 'gpt-5.4-mini'],
+  ['requesty', 'https://router.requesty.ai/v1', 'openai/gpt-4o-mini'],
+  ['atlascloud', 'https://api.atlascloud.ai/v1', 'qwen/qwen3.5-397b-a17b'],
+  ['uberllm', 'https://api.uberllm.dev/v1', 'deepseek/deepseek-v3.2'],
+  [
+    'trustedrouter',
+    'https://api.trustedrouter.com/v1',
+    'deepseek/deepseek-v4-flash'
+  ],
+  ['aigrow', 'https://aigrow.gg/v1', 'claude-haiku-5.5']
 ])(
-  'migrates a global %s config to the openai provider at %s',
-  async (provider, apiUrl) => {
+  'migrates a global %s config to the openai provider at %s with %s',
+  async (provider, apiUrl, model) => {
     const homeDir = await prepareTempDir();
 
     try {
-      // The setup wizard config of a removed provider, without migration records.
+      // A removed provider that used its default model, without migration
+      // records.
       const configPath = writeGlobalConfig(homeDir, [
         `OCO_AI_PROVIDER=${provider}`,
-        `OCO_API_KEY=test-${provider}-key`,
-        'OCO_MODEL=vendor/test-model'
+        `OCO_API_KEY=test-${provider}-key`
       ]);
 
       const oco = await runCli([], { cwd: homeDir, env: { HOME: homeDir } });
@@ -1261,13 +1421,52 @@ it.each([
         OCO_AI_PROVIDER: 'openai',
         OCO_API_URL: apiUrl,
         OCO_API_KEY: `test-${provider}-key`,
-        OCO_MODEL: 'vendor/test-model'
+        OCO_MODEL: model
       });
     } finally {
       rmSync(homeDir, { force: true, recursive: true });
     }
   }
 );
+
+it('commits on the first run after an upgrade that changes no config', async () => {
+  const { gitDir, cleanup } = await prepareEnvironment();
+  const homeDir = await prepareTempDir();
+  const message = 'fix(upgrade): commit on the first run';
+  const server = await startMockOpenAiServer(message);
+
+  try {
+    const configPath = writeGlobalConfig(homeDir, [
+      'OCO_AI_PROVIDER=openai',
+      'OCO_API_KEY=test-openai-key',
+      `OCO_API_URL=${server.baseUrl}`,
+      'OCO_GITPUSH=false'
+    ]);
+    const savedConfig = iniParse(readFileSync(configPath, 'utf8'));
+    const migrationsPath = seedMigrations(homeDir, [
+      '00_use_single_api_key_and_url',
+      '01_remove_obsolete_config_keys_from_global_file',
+      '02_set_missing_default_values'
+    ]);
+    await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: { HOME: homeDir }
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    await assertHeadCommit(gitDir, message);
+    expect(iniParse(readFileSync(configPath, 'utf8'))).toEqual(savedConfig);
+    expect(JSON.parse(readFileSync(migrationsPath, 'utf8'))).toContain(
+      '03_replace_removed_providers'
+    );
+  } finally {
+    await server.cleanup();
+    rmSync(homeDir, { force: true, recursive: true });
+    await cleanup();
+  }
+});
 
 it.each([
   { provider: 'aimlapi', path: '/chat/completions' },
@@ -1370,6 +1569,97 @@ it.each([
       expect(server.authHeaders).toEqual([]);
     } finally {
       await server.cleanup();
+      rmSync(homeDir, { force: true, recursive: true });
+      await cleanup();
+    }
+  }
+);
+
+it.each([
+  {
+    source: 'the shell and the global config',
+    globalProvider: 'requesty',
+    env: { OCO_AI_PROVIDER: 'requesty' }
+  },
+  {
+    source: 'the repository .env file without a key',
+    globalProvider: 'openai',
+    envFile: 'OCO_AI_PROVIDER=requesty\n'
+  }
+])(
+  'reports a removed provider from $source before migrations and key checks',
+  async ({ globalProvider, env = {}, envFile }) => {
+    const homeDir = await prepareTempDir();
+
+    try {
+      const configPath = writeGlobalConfig(homeDir, [
+        `OCO_AI_PROVIDER=${globalProvider}`,
+        'OCO_API_KEY=test-global-key'
+      ]);
+      const savedConfig = readFileSync(configPath, 'utf8');
+      if (envFile) writeFileSync(resolve(homeDir, '.env'), envFile);
+
+      const oco = await runCli(['--yes'], {
+        cwd: homeDir,
+        env: { HOME: homeDir, ...env }
+      });
+
+      expect(await waitForExit(oco)).toBe(1);
+      expect(oco.getStdallStr()).toContain(
+        'OCO_API_URL=https://router.requesty.ai/v1'
+      );
+      expect(oco.getStdallStr()).toContain('OCO_MODEL=openai/gpt-4o-mini');
+      expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
+      expect(existsSync(resolve(homeDir, '.opencommit_migrations'))).toBe(
+        false
+      );
+    } finally {
+      rmSync(homeDir, { force: true, recursive: true });
+    }
+  }
+);
+
+it.each([
+  { source: 'the shell', env: { OCO_AI_PROVIDER: 'requesty' } },
+  {
+    source: 'the repository .env file',
+    envFile: 'OCO_AI_PROVIDER=requesty\n'
+  }
+])(
+  'prepare-commit-msg hook reports a removed provider from $source without a key',
+  async ({ env = {}, envFile }) => {
+    const { gitDir, cleanup } = await prepareEnvironment();
+    const homeDir = await prepareTempDir();
+    const hookPath = resolve(gitDir, '.git/hooks/prepare-commit-msg');
+    const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+    const originalMessage = '# existing\n';
+
+    try {
+      writeGlobalConfig(homeDir, ['OCO_AI_PROVIDER=openai']);
+      if (envFile) writeFileSync(resolve(gitDir, '.env'), envFile);
+      await prepareRepo(
+        gitDir,
+        { 'index.ts': 'export {};\n' },
+        { stage: true }
+      );
+      const setHook = await runCli(['hook', 'set'], {
+        cwd: gitDir,
+        env: { HOME: homeDir }
+      });
+      expect(await waitForExit(setHook)).toBe(0);
+      writeFileSync(messageFile, originalMessage);
+
+      const hookRun = await runProcess(hookPath, [messageFile], {
+        cwd: gitDir,
+        env: { HOME: homeDir, ...env }
+      });
+
+      expect(await waitForExit(hookRun)).toBe(0);
+      expect(hookRun.getStdallStr()).toContain(
+        'OCO_API_URL=https://router.requesty.ai/v1'
+      );
+      expect(readFileSync(messageFile, 'utf8')).toBe(originalMessage);
+    } finally {
       rmSync(homeDir, { force: true, recursive: true });
       await cleanup();
     }

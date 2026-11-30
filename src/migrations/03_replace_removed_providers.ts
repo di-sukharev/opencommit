@@ -1,13 +1,10 @@
 import { getGlobalConfig, setGlobalConfig } from '../commands/config';
-import {
-  getRemovedProviderApiUrl,
-  OCO_AI_PROVIDER_ENUM
-} from '../utils/provider';
+import { getRemovedProvider, OCO_AI_PROVIDER_ENUM } from '../utils/provider';
 
 export default function () {
   const config = getGlobalConfig();
-  const apiUrl = getRemovedProviderApiUrl(config.OCO_AI_PROVIDER);
-  if (!apiUrl) return;
+  const removedProvider = getRemovedProvider(config.OCO_AI_PROVIDER);
+  if (!removedProvider) return;
 
   const savedApiUrl = config.OCO_API_URL;
   setGlobalConfig({
@@ -18,6 +15,7 @@ export default function () {
     OCO_API_URL:
       typeof savedApiUrl === 'string' && /^https?:\/\//.test(savedApiUrl)
         ? savedApiUrl.replace(/\/chat\/completions\/?$/, '')
-        : apiUrl
+        : removedProvider.apiUrl,
+    OCO_MODEL: config.OCO_MODEL || removedProvider.defaultModel
   });
 }
