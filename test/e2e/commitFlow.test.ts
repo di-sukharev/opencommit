@@ -622,4 +622,34 @@ describe('the staged diff', () => {
     ].map(([, file]) => file);
     expect(sentFiles.sort()).toEqual(sources.sort());
   });
+
+  it('keeps file names in a split diff when git always uses colors', async () => {
+    const { gitDir, server, env } = await prepare();
+    await runGit(['config', 'color.ui', 'always'], gitDir);
+    const lines = (file: string) =>
+      Array.from({ length: 900 }, (_, line) => `${file} line ${line}\n`);
+    const files = ['first.txt', 'second.txt'];
+    await prepareRepo(
+      gitDir,
+      Object.fromEntries(files.map((file) => [file, lines(file).join('')])),
+      { stage: true }
+    );
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: {
+        ...env,
+        OCO_TOKENS_MAX_INPUT: '4096',
+        OCO_TOKENS_MAX_OUTPUT: '500'
+      }
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    const diffs = getRequestDiffs(server);
+    expect(diffs.length).toBeGreaterThan(files.length);
+    for (const diff of diffs) {
+      expect(diff).toMatch(/^diff --git a\/(\S+) b\/\1\n/);
+      expect(diff).not.toContain('\u001b');
+    }
+  });
 });

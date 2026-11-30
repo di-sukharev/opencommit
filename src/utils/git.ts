@@ -215,7 +215,7 @@ export const getDiff = async ({ files }: { files: string[] }) => {
   for (const paths of splitIntoBatches(groups)) {
     const { stdout } = await execa(
       'git',
-      ['diff', '--staged', '--no-ext-diff', '--', ...paths],
+      ['diff', '--staged', '--no-ext-diff', '--no-color', '--', ...paths],
       { cwd: gitDir }
     );
     diffs.push(stdout);
