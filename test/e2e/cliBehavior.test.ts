@@ -2015,9 +2015,9 @@ it('cli recovers from a missing model by prompting for an alternative and retryi
     );
     expect(server.requestBodies.map((request) => request.model)).toEqual([
       'missing-model',
-      'gpt-4o-mini'
+      'gpt-6-luna'
     ]);
-    expect(readFileSync(configPath, 'utf8')).toContain('OCO_MODEL=gpt-4o-mini');
+    expect(readFileSync(configPath, 'utf8')).toContain('OCO_MODEL=gpt-6-luna');
   } finally {
     await server.cleanup();
     rmSync(homeDir, { force: true, recursive: true });
@@ -2099,5 +2099,60 @@ it('fails with a non-zero exit code outside a git repository', async () => {
     );
   } finally {
     rmSync(tempDir, { force: true, recursive: true });
+  }
+});
+
+it.each([
+  {
+    title: 'the saved default OpenAI model',
+    config: ['OCO_AI_PROVIDER=openai', 'OCO_MODEL=gpt-4o-mini'],
+    model: 'gpt-6-luna'
+  },
+  {
+    title: 'the saved default model with the default API URL',
+    config: ['OCO_MODEL=gpt-4o-mini', 'OCO_API_URL=https://api.openai.com/v1'],
+    model: 'gpt-6-luna'
+  },
+  {
+    title: 'a custom endpoint',
+    config: [
+      'OCO_AI_PROVIDER=openai',
+      'OCO_MODEL=gpt-4o-mini',
+      'OCO_API_URL=https://gateway.example/v1'
+    ],
+    model: 'gpt-4o-mini'
+  },
+  {
+    title: 'another provider',
+    config: ['OCO_AI_PROVIDER=azure', 'OCO_MODEL=gpt-4o-mini'],
+    model: 'gpt-4o-mini'
+  },
+  {
+    title: 'another OpenAI model',
+    config: ['OCO_AI_PROVIDER=openai', 'OCO_MODEL=gpt-6.1-terra'],
+    model: 'gpt-6.1-terra'
+  }
+])('migrates $title to the model $model', async ({ config, model }) => {
+  const homeDir = await prepareTempDir();
+
+  try {
+    const configPath = writeGlobalConfig(homeDir, [
+      ...config,
+      'OCO_API_KEY=test-key'
+    ]);
+    seedMigrations(homeDir, [
+      '03_replace_removed_providers',
+      '00_use_single_api_key_and_url',
+      '01_remove_obsolete_config_keys_from_global_file',
+      '02_set_missing_default_values'
+    ]);
+
+    // Outside a git repository, so the run ends before any request.
+    const oco = await runCli([], { cwd: homeDir, env: { HOME: homeDir } });
+    await waitForExit(oco);
+
+    expect(iniParse(readFileSync(configPath, 'utf8')).OCO_MODEL).toBe(model);
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
   }
 });

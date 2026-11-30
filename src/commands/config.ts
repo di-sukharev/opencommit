@@ -54,50 +54,16 @@ export enum CONFIG_MODES {
 }
 
 export const MODEL_LIST = {
-  openai: [
-    'gpt-4o-mini',
-    'gpt-3.5-turbo',
-    'gpt-3.5-turbo-instruct',
-    'gpt-3.5-turbo-0613',
-    'gpt-3.5-turbo-0301',
-    'gpt-3.5-turbo-1106',
-    'gpt-3.5-turbo-0125',
-    'gpt-3.5-turbo-16k',
-    'gpt-3.5-turbo-16k-0613',
-    'gpt-3.5-turbo-16k-0301',
-    'gpt-4',
-    'gpt-4-0314',
-    'gpt-4-0613',
-    'gpt-4-1106-preview',
-    'gpt-4-0125-preview',
-    'gpt-4-turbo-preview',
-    'gpt-4-vision-preview',
-    'gpt-4-1106-vision-preview',
-    'gpt-4-turbo',
-    'gpt-4-turbo-2024-04-09',
-    'gpt-4-32k',
-    'gpt-4-32k-0314',
-    'gpt-4-32k-0613',
-    'gpt-4o',
-    'gpt-4o-2024-05-13',
-    'gpt-4o-mini-2024-07-18'
-  ],
+  openai: ['gpt-6-luna', 'gpt-6.1-terra'],
 
   anthropic: [
     'claude-sonnet-4-6',
     'claude-opus-4-8',
-    'claude-sonnet-4-5-20250929',
     'claude-haiku-4-5-20251001',
     'claude-haiku-5-5'
   ],
 
-  gemini: [
-    'gemini-1.5-flash',
-    'gemini-1.5-pro',
-    'gemini-1.0-pro',
-    'gemini-pro-vision',
-    'text-embedding-004'
-  ],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
 
   groq: [
     'openai/gpt-oss-120b', // GPT-OSS 120B (default one)
@@ -156,7 +122,8 @@ export const MODEL_LIST = {
   // output_modalities: 'text'
   // https://openrouter.ai/api/v1/models
   openrouter: [
-    'openai/gpt-4o-mini', // used by default
+    'openai/gpt-6-luna', // used by default
+    'openai/gpt-4o-mini',
     '01-ai/yi-large',
     'aetherwiing/mn-starcannon-12b',
     'agentica-org/deepcoder-14b-preview:free',
@@ -841,14 +808,14 @@ export const PROVIDER_API_KEY_URLS: Record<string, string | null> = {
 };
 
 export const RECOMMENDED_MODELS: Record<string, string> = {
-  [OCO_AI_PROVIDER_ENUM.OPENAI]: 'gpt-4o-mini',
+  [OCO_AI_PROVIDER_ENUM.OPENAI]: 'gpt-6-luna',
   [OCO_AI_PROVIDER_ENUM.ANTHROPIC]: 'claude-sonnet-4-6',
-  [OCO_AI_PROVIDER_ENUM.GEMINI]: 'gemini-1.5-flash',
+  [OCO_AI_PROVIDER_ENUM.GEMINI]: 'gemini-3.5-flash-lite',
   [OCO_AI_PROVIDER_ENUM.GROQ]: 'openai/gpt-oss-120b',
   [OCO_AI_PROVIDER_ENUM.MISTRAL]: 'mistral-small-latest',
   [OCO_AI_PROVIDER_ENUM.DEEPSEEK]: 'deepseek-v4-flash',
   [OCO_AI_PROVIDER_ENUM.MINIMAX]: 'MiniMax-M3',
-  [OCO_AI_PROVIDER_ENUM.OPENROUTER]: 'openai/gpt-4o-mini'
+  [OCO_AI_PROVIDER_ENUM.OPENROUTER]: 'openai/gpt-6-luna'
 };
 
 export type ConfigType = {

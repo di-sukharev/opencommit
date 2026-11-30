@@ -242,7 +242,7 @@ async function selectModel(
 
     // Use default from config
     const providerKey = provider.toLowerCase() as keyof typeof MODEL_LIST;
-    return MODEL_LIST[providerKey]?.[0] || 'gpt-4o-mini';
+    return MODEL_LIST[providerKey]?.[0] || MODEL_LIST.openai[0];
   }
 
   // Get recommended model for this provider

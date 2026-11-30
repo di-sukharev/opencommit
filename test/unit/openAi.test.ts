@@ -140,6 +140,53 @@ describe('OpenAiEngine', () => {
     );
   });
 
+  it.each([
+    {
+      model: 'gpt-6-luna',
+      isReasoning: undefined,
+      expected: { max_completion_tokens: 256, reasoning_effort: 'none' }
+    },
+    {
+      model: 'gpt-6-luna',
+      isReasoning: false,
+      expected: { max_completion_tokens: 256, reasoning_effort: 'none' }
+    },
+    {
+      model: 'gpt-6-luna',
+      isReasoning: true,
+      expected: { max_completion_tokens: 1024 }
+    },
+    {
+      model: 'gpt-6.1-terra',
+      isReasoning: undefined,
+      expected: { max_completion_tokens: 256, reasoning_effort: 'none' }
+    },
+    {
+      model: 'gpt-6.1-sol',
+      isReasoning: undefined,
+      expected: { max_completion_tokens: 1024 }
+    },
+    {
+      model: 'gpt-5.6-sol',
+      isReasoning: undefined,
+      expected: { max_completion_tokens: 1024 }
+    }
+  ])(
+    'sends only supported params to $model with isReasoning=$isReasoning',
+    async ({ model, isReasoning, expected }) => {
+      const engine = new OpenAiEngine({ ...baseConfig, model, isReasoning });
+      const create = jest
+        .spyOn(engine.client.chat.completions, 'create')
+        .mockResolvedValue({
+          choices: [{ message: { content: 'feat(openai): current model' } }]
+        } as any);
+
+      await engine.generateCommitMessage(messages);
+
+      expect(create).toHaveBeenCalledWith({ model, messages, ...expected });
+    }
+  );
+
   it('forces standard params when isReasoning is explicitly false', async () => {
     const engine = new OpenAiEngine({
       ...baseConfig,

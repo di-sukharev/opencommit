@@ -273,7 +273,7 @@ describe('config', () => {
     });
 
     it.each([
-      ['openrouter', 'openai/gpt-4o-mini'],
+      ['openrouter', 'openai/gpt-6-luna'],
       ['anthropic', 'claude-sonnet-4-6'],
       ['llamacpp', '']
     ])(
@@ -301,7 +301,7 @@ describe('config', () => {
 
       expect(
         getConfig({ globalPath: globalConfigFile.filePath }).OCO_MODEL
-      ).toBe('openai/gpt-4o-mini');
+      ).toBe('openai/gpt-6-luna');
     });
 
     it.each(['', '   ', 'null', 'undefined'])(
@@ -323,7 +323,7 @@ describe('config', () => {
         ).toMatchObject({
           OCO_AI_PROVIDER: 'openrouter',
           OCO_API_KEY: 'test-gateway-key',
-          OCO_MODEL: 'openai/gpt-4o-mini'
+          OCO_MODEL: 'openai/gpt-6-luna'
         });
       }
     );
@@ -342,7 +342,7 @@ describe('config', () => {
           globalPath: globalConfigFile.filePath,
           envPath: envConfigFile.filePath
         }).OCO_MODEL
-      ).toBe('openai/gpt-4o-mini');
+      ).toBe('openai/gpt-6-luna');
     });
 
     it.each(['openai', 'openrouter'])(
@@ -614,7 +614,7 @@ describe('config', () => {
 
       expect(
         getConfig({ globalPath: globalConfigFile.filePath }).OCO_MODEL
-      ).toBe('openai/gpt-4o-mini');
+      ).toBe('openai/gpt-6-luna');
     });
 
     it('drops the old provider transport and preserves the saved model and unrelated settings', async () => {

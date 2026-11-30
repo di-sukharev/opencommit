@@ -1,17 +1,18 @@
 import { spinner } from '@clack/prompts';
 
-import { getConfig } from '../../commands/config';
+import { ConfigType } from '../../commands/config';
 import { i18n, I18nLocals } from '../../i18n';
 import { getEngine } from '../../utils/engine';
-import { COMMITLINT_LLM_CONFIG_PATH } from './constants';
 import { computeHash } from './crypto';
 import { commitlintPrompts, inferPromptsFromCommitlintConfig } from './prompts';
 import { getCommitLintPWDConfig } from './pwd-commitlint';
 import { CommitlintLLMConfig } from './types';
 import * as utils from './utils';
 
-export const configureCommitlintIntegration = async (force = false) => {
-  const config = getConfig();
+export const configureCommitlintIntegration = async (
+  config: ConfigType,
+  force = false
+) => {
   const translation = i18n[(config.OCO_LANGUAGE as I18nLocals) || 'en'];
   const spin = spinner();
   spin.start('Loading @commitlint configuration');
@@ -92,5 +93,7 @@ export const configureCommitlintIntegration = async (force = false) => {
 
   await utils.writeCommitlintLLMConfig(commitlintLLMConfig);
 
-  spin.stop(`Done - please review contents of ${COMMITLINT_LLM_CONFIG_PATH}`);
+  spin.stop(
+    `Done - please review contents of ${await utils.getCommitlintLLMConfigPath()}`
+  );
 };
