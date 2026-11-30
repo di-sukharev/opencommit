@@ -26,6 +26,30 @@ export const assertGitRepo = async () => {
 const splitFields = (output: string): string[] =>
   output.split('\0').filter(Boolean);
 
+// Windows limits a command line to 32,767 characters. The rest is for the
+// other arguments and for quotes.
+const MAX_PATHS_LENGTH = 24_000;
+
+// Keeps each group of paths in one batch.
+const splitIntoBatches = (groups: string[][]): string[][] => {
+  const batches: string[][] = [[]];
+  let batchLength = 0;
+
+  for (const group of groups) {
+    const groupLength = group.join(' ').length + 1;
+
+    if (batchLength > 0 && batchLength + groupLength > MAX_PATHS_LENGTH) {
+      batches.push([]);
+      batchLength = 0;
+    }
+
+    batches[batches.length - 1].push(...group);
+    batchLength += groupLength;
+  }
+
+  return batches;
+};
+
 export const getOpenCommitIgnore = async (): Promise<Ignore> => {
   const gitDir = await getGitDir();
   const ig = ignore();
@@ -117,7 +141,14 @@ export const gitAdd = async ({ files }: { files: string[] }) => {
 
   gitAddSpinner.start('Adding files to commit');
 
-  await execa('git', ['add', ...files], { cwd: gitDir });
+  try {
+    for (const paths of splitIntoBatches(files.map((file) => [file]))) {
+      await execa('git', ['add', ...paths], { cwd: gitDir });
+    }
+  } catch (error) {
+    gitAddSpinner.stop('Failed to stage the files');
+    throw error;
+  }
 
   gitAddSpinner.stop(`Staged ${files.length} files`);
 };
@@ -131,6 +162,33 @@ const isFileExcludedFromDiff = (file: string) =>
   file.includes('.jpeg') ||
   file.includes('.webp') ||
   file.includes('.gif');
+
+// Git shows a rename only when one command gets both of its paths.
+const groupRenamedPaths = async (
+  files: string[],
+  gitDir: string
+): Promise<string[][]> => {
+  const { stdout } = await execa(
+    'git',
+    ['diff', '--cached', '--name-status', '--diff-filter=R', '-z'],
+    { cwd: gitDir }
+  );
+
+  // Each rename has three fields: the status, the old path and the new path
+  const fields = splitFields(stdout);
+  const newPaths = new Map<string, string>();
+  for (let index = 0; index < fields.length; index += 3) {
+    newPaths.set(fields[index + 1], fields[index + 2]);
+  }
+
+  const groups = new Map<string, string[]>();
+  for (const file of files) {
+    const newPath = newPaths.get(file) ?? file;
+    groups.set(newPath, [...(groups.get(newPath) ?? []), file]);
+  }
+
+  return [...groups.values()];
+};
 
 export const getDiff = async ({ files }: { files: string[] }) => {
   const gitDir = await getGitDir();
@@ -147,13 +205,19 @@ export const getDiff = async ({ files }: { files: string[] }) => {
 
   const diffableFiles = files.filter((file) => !isFileExcludedFromDiff(file));
 
-  const { stdout: diff } = await execa(
-    'git',
-    ['diff', '--staged', '--no-ext-diff', '--', ...diffableFiles],
-    { cwd: gitDir }
-  );
+  const groups = await groupRenamedPaths(diffableFiles, gitDir);
+  const diffs: string[] = [];
 
-  return diff;
+  for (const paths of splitIntoBatches(groups)) {
+    const { stdout } = await execa(
+      'git',
+      ['diff', '--staged', '--no-ext-diff', '--', ...paths],
+      { cwd: gitDir }
+    );
+    diffs.push(stdout);
+  }
+
+  return diffs.join('\n');
 };
 
 export const getCurrentBranch = async (): Promise<string> => {

@@ -19,6 +19,7 @@ import {
 } from './commands/setup';
 import { modelsCommand } from './commands/models';
 import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
+import { getGitErrorOutput } from './utils/git';
 import { getProviderConfigRequirement } from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
 import { stripOcoFlags } from './utils/stripOcoFlags';
@@ -101,7 +102,12 @@ cli(
       process.exit(1);
     }
 
-    commit(extraArgs, flags.context, false, flags.fgm, flags.yes);
+    try {
+      await commit(extraArgs, flags.context, false, flags.fgm, flags.yes);
+    } catch (error) {
+      outro(`${chalk.red('✖')} ${getGitErrorOutput(error)}`);
+      process.exit(1);
+    }
   },
   rawArgv
 );

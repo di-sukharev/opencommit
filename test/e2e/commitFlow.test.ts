@@ -513,4 +513,70 @@ describe('the staged diff', () => {
     expect(diff).toContain('rename from old.ts\nrename to new.ts');
     expect(diff).not.toContain('export const value');
   });
+
+  it('keeps renames together when the paths do not fit in one command', async () => {
+    const { gitDir, tempDir, server, env } = await prepare();
+    const directory = 'nested/'.repeat(12);
+    const fileCount = 500;
+    for (let index = 0; index < fileCount; index++) {
+      writeRepoFile(
+        gitDir,
+        `old/${directory}${index}.ts`,
+        `export const value = ${index};\n`
+      );
+    }
+    await runGit(['add', '.'], gitDir);
+    await runGit(['commit', '-m', 'feat: add files'], gitDir);
+    renameSync(resolve(gitDir, 'old'), resolve(gitDir, 'new'));
+
+    // Windows limits a command line to 32,767 characters.
+    const gitPath = execFileSync('/bin/sh', ['-c', 'command -v git'], {
+      encoding: 'utf8'
+    }).trim();
+    const binDir = resolve(tempDir, 'bin');
+    mkdirSync(binDir);
+    writeHook(
+      binDir,
+      'git',
+      `[ "$(printf '%s ' "$@" | wc -c)" -le 32767 ] || exit 126\nexec '${gitPath}' "$@"`
+    );
+
+    const oco = await runCli([], {
+      cwd: gitDir,
+      env: {
+        ...env,
+        PATH: `${binDir}:${process.env.PATH}`,
+        OCO_TOKENS_MAX_INPUT: '1000000'
+      }
+    });
+    await oco.findByText(/Do you want to stage all files/);
+    oco.userEvent.keyboard('[Enter]');
+    await confirmMessage(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    const diff = getRequestDiffs(server).join('\n');
+    expect(diff.match(/^rename from /gm)).toHaveLength(fileCount);
+    expect(diff).not.toMatch(/^(new|deleted) file mode/m);
+    expect(diff.match(/^diff --git /gm)).toHaveLength(fileCount);
+  });
+
+  it('reports a failed git diff as a short error', async () => {
+    const { gitDir, server, env } = await prepare();
+    await stageGreeting(gitDir);
+    const { stdout } = await runGit(['rev-parse', ':index.ts'], gitDir);
+    // Without this file, git must read the missing blob.
+    rmSync(resolve(gitDir, 'index.ts'));
+    const blob = stdout.trim();
+    rmSync(resolve(gitDir, '.git/objects', blob.slice(0, 2), blob.slice(2)), {
+      force: true
+    });
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(1);
+    const output = oco.getStdallStr();
+    expect(output).toContain(blob);
+    expect(output).not.toMatch(/^\s+at |node:internal|git diff/m);
+    expect(server.requestBodies).toHaveLength(0);
+  });
 });

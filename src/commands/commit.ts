@@ -428,20 +428,13 @@ export async function commit(
       .join('\n')}`
   );
 
-  const [, generateCommitError] = await trytm(
-    generateCommitMessageFromGitDiff({
-      diff: await getDiff({ files: stagedFiles }),
-      extraArgs,
-      context,
-      fullGitMojiSpec,
-      skipCommitConfirmation
-    })
-  );
-
-  if (generateCommitError) {
-    outro(`${chalk.red('✖')} ${generateCommitError}`);
-    process.exit(1);
-  }
+  await generateCommitMessageFromGitDiff({
+    diff: await getDiff({ files: stagedFiles }),
+    extraArgs,
+    context,
+    fullGitMojiSpec,
+    skipCommitConfirmation
+  });
 
   process.exit(0);
 }
