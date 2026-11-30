@@ -1222,6 +1222,53 @@ it.each([
   }
 });
 
+it.each([
+  {
+    source: 'HTTPS_PROXY',
+    env: { HTTPS_PROXY: 'socks5://127.0.0.1:9', OCO_PROXY: '' },
+    exitCode: 0
+  },
+  {
+    source: 'OCO_PROXY',
+    env: { OCO_PROXY: 'socks5://127.0.0.1:9' },
+    exitCode: 1
+  }
+])(
+  'cli flow reports an unsupported $source and exits with $exitCode',
+  async ({ source, env, exitCode }) => {
+    const { gitDir, cleanup } = await prepareEnvironment();
+    const homeDir = await prepareTempDir();
+    const server = await startMockOpenAiServer('fix(proxy): connect directly');
+
+    try {
+      await prepareRepo(
+        gitDir,
+        { 'index.ts': 'export {};\n' },
+        { stage: true }
+      );
+
+      const oco = await runCli(['--yes'], {
+        cwd: gitDir,
+        env: getMockOpenAiEnv(server.baseUrl, { HOME: homeDir, ...env })
+      });
+
+      expect(await waitForExit(oco)).toBe(exitCode);
+      expect(oco.getStdallStr()).toContain(source);
+      expect(server.requestBodies).toHaveLength(exitCode === 0 ? 1 : 0);
+
+      const setProxy = await runCli(['config', 'set', 'OCO_PROXY=null'], {
+        cwd: homeDir,
+        env: { HOME: homeDir, ...env }
+      });
+      expect(await waitForExit(setProxy)).toBe(0);
+    } finally {
+      await server.cleanup();
+      rmSync(homeDir, { force: true, recursive: true });
+      await cleanup();
+    }
+  }
+);
+
 it('uses a key prompted for a repository provider without saving it globally', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();

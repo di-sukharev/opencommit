@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { createServer, IncomingMessage, Server } from 'http';
 import { AddressInfo, connect } from 'net';
 import { DEFAULT_CONFIG, MODEL_LIST } from '../../src/commands/config';
@@ -128,6 +129,7 @@ const readBody = async (request: IncomingMessage): Promise<string> => {
 describe('generateCommitMessage', () => {
   const originalEnv = { ...process.env };
   const requests: ChatRequest[] = [];
+  let connections = 0;
   let server: Server;
   let apiUrl: string;
   let apiHost: string;
@@ -144,6 +146,7 @@ describe('generateCommitMessage', () => {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(body));
     });
+    server.on('connection', () => connections++);
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', resolve)
     );
@@ -160,6 +163,7 @@ describe('generateCommitMessage', () => {
 
   beforeEach(() => {
     requests.length = 0;
+    connections = 0;
     proxy.targets.length = 0;
     respond = () => completion('fix(server): rename port');
   });
@@ -324,41 +328,111 @@ describe('generateCommitMessage', () => {
     expect(requests.length).toBeGreaterThan(1);
   });
 
-  it.each(Object.entries(PROVIDER_RESPONSES))(
-    'sends %s requests through OCO_PROXY',
-    async (provider, response) => {
-      respond = () => response;
+  describe.each([
+    {
+      route: 'through OCO_PROXY despite NO_PROXY',
+      configure: () => {
+        process.env.NO_PROXY = '127.0.0.1';
+        return { OCO_PROXY: proxy.url };
+      },
+      usesProxy: true
+    },
+    {
+      route: 'through HTTPS_PROXY',
+      configure: () => {
+        process.env.HTTPS_PROXY = proxy.url;
+      },
+      usesProxy: true
+    },
+    ...['NO_PROXY', 'no_proxy'].map((variable) => ({
+      route: `directly to a host in ${variable}`,
+      configure: () => {
+        process.env.HTTPS_PROXY = proxy.url;
+        process.env[variable] = 'other.example, 127.0.0.1';
+      },
+      usesProxy: false
+    })),
+    {
+      route: 'directly with HTTPS_PROXY and an OCO_PROXY of null',
+      configure: () => {
+        process.env.HTTPS_PROXY = proxy.url;
+        return { OCO_PROXY: null };
+      },
+      usesProxy: false
+    },
+    ...['socks5://127.0.0.1:9', '127.0.0.1:9'].map((url) => ({
+      route: `directly with the unsupported HTTPS_PROXY ${url}`,
+      configure: () => {
+        process.env.HTTPS_PROXY = url;
+      },
+      usesProxy: false
+    }))
+  ])('sends requests $route', ({ configure, usesProxy }) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
-      const message = await generateCommitMessage(DIFF, {
+    afterAll(() => {
+      warn.mockRestore();
+    });
+
+    it.each(Object.entries(PROVIDER_RESPONSES))(
+      'for %s',
+      async (provider, response) => {
+        respond = () => response;
+
+        const message = await generateCommitMessage(DIFF, {
+          config: {
+            OCO_AI_PROVIDER: provider,
+            OCO_API_KEY: 'library-key',
+            OCO_API_URL: apiUrl,
+            ...configure()
+          }
+        });
+
+        expect(message).toBe(PROXIED_MESSAGE);
+        expect(proxy.targets).toEqual(usesProxy ? [apiHost] : []);
+        expect(requests).toHaveLength(1);
+      }
+    );
+  });
+
+  it('warns once about an unsupported HTTPS_PROXY', async () => {
+    jest.resetModules();
+    const library = await import('../../src/index');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.HTTPS_PROXY = 'socks5://user:test-proxy-password@127.0.0.1:9';
+
+    try {
+      for (let call = 0; call < 2; call++) {
+        await library.generateCommitMessage(DIFF, {
+          config: { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl }
+        });
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('HTTPS_PROXY');
+      expect(warn.mock.calls[0][0]).not.toContain('test-proxy-password');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(['openai', 'mistral', 'anthropic', 'ollama'])(
+    'rejects an unsupported OCO_PROXY for %s',
+    async (provider) => {
+      const error = await generateCommitMessage(DIFF, {
         config: {
           OCO_AI_PROVIDER: provider,
           OCO_API_KEY: 'library-key',
           OCO_API_URL: apiUrl,
-          OCO_PROXY: proxy.url
+          OCO_PROXY: 'socks5://user:test-proxy-password@127.0.0.1:9'
         }
-      });
+      }).catch((error: Error) => error.message);
 
-      expect(message).toBe(PROXIED_MESSAGE);
-      expect(proxy.targets).toEqual([apiHost]);
-      expect(requests).toHaveLength(1);
+      expect(error).toContain('OCO_PROXY');
+      expect(error).not.toContain('test-proxy-password');
+      expect(connections).toBe(0);
     }
   );
-
-  it('does not use HTTP_PROXY when OCO_PROXY is null', async () => {
-    process.env.HTTP_PROXY = proxy.url;
-    respond = () => PROVIDER_RESPONSES.ollama;
-
-    await generateCommitMessage(DIFF, {
-      config: {
-        OCO_AI_PROVIDER: 'ollama',
-        OCO_API_URL: apiUrl,
-        OCO_PROXY: null
-      }
-    });
-
-    expect(proxy.targets).toEqual([]);
-    expect(requests).toHaveLength(1);
-  });
 
   it.each([
     ['an empty diff', ' \n', {}, 'The diff is empty.'],

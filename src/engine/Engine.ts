@@ -4,6 +4,7 @@ import { GoogleGenerativeAI as GeminiClient } from '@google/generative-ai';
 import { AxiosInstance as RawAxiosClient } from 'axios';
 import { OpenAI as OpenAIClient } from 'openai';
 import { Mistral as MistralClient } from '@mistralai/mistralai';
+import { ResolvedProxy } from '../utils/proxy';
 
 export interface AiEngineConfig {
   apiKey: string;
@@ -11,7 +12,7 @@ export interface AiEngineConfig {
   maxTokensOutput: number;
   maxTokensInput: number;
   baseURL?: string;
-  proxy?: string | null;
+  proxy?: ResolvedProxy;
   customHeaders?: Record<string, string>;
   tokensMaxReasoning?: number;
   isReasoning?: boolean;

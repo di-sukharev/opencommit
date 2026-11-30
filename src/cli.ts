@@ -10,7 +10,7 @@ import { commitlintConfigCommand } from './commands/commitlint';
 import { configCommand, getConfig } from './commands/config';
 import { hookCommand, isHookCalled } from './commands/githook.js';
 import { prepareCommitMessageHook } from './commands/prepare-commit-msg-hook';
-import { resolveProxy, setupProxy } from './utils/proxy';
+import { setupProxy } from './utils/proxy';
 import {
   setupCommand,
   isFirstRun,
@@ -24,7 +24,7 @@ import { getRemovedProviderMessage } from './utils/provider';
 import { stripOcoFlags } from './utils/stripOcoFlags';
 
 const config = getConfig();
-setupProxy(resolveProxy(config.OCO_PROXY));
+setupProxy(config.OCO_PROXY);
 
 const rawArgv = process.argv.slice(2);
 const extraArgs = stripOcoFlags(rawArgv);
