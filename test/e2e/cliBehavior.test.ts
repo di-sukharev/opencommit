@@ -1382,6 +1382,45 @@ it.each([
   }
 );
 
+it('commits on the first run after an upgrade that changes no config', async () => {
+  const { gitDir, cleanup } = await prepareEnvironment();
+  const homeDir = await prepareTempDir();
+  const message = 'fix(upgrade): commit on the first run';
+  const server = await startMockOpenAiServer(message);
+
+  try {
+    const configPath = writeGlobalConfig(homeDir, [
+      'OCO_AI_PROVIDER=openai',
+      'OCO_API_KEY=test-openai-key',
+      `OCO_API_URL=${server.baseUrl}`,
+      'OCO_GITPUSH=false'
+    ]);
+    const savedConfig = iniParse(readFileSync(configPath, 'utf8'));
+    const migrationsPath = seedMigrations(homeDir, [
+      '00_use_single_api_key_and_url',
+      '01_remove_obsolete_config_keys_from_global_file',
+      '02_set_missing_default_values'
+    ]);
+    await prepareRepo(gitDir, { 'index.ts': 'export {};\n' }, { stage: true });
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: { HOME: homeDir }
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    await assertHeadCommit(gitDir, message);
+    expect(iniParse(readFileSync(configPath, 'utf8'))).toEqual(savedConfig);
+    expect(JSON.parse(readFileSync(migrationsPath, 'utf8'))).toContain(
+      '03_replace_removed_providers'
+    );
+  } finally {
+    await server.cleanup();
+    rmSync(homeDir, { force: true, recursive: true });
+    await cleanup();
+  }
+});
+
 it.each([
   { provider: 'aimlapi', path: '/chat/completions' },
   { provider: 'requesty', path: '' }
