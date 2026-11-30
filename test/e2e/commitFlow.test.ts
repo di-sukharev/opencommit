@@ -21,6 +21,7 @@ import {
   remoteBranchExists,
   runCli,
   runGit,
+  runProcess,
   seedMigrations,
   startMockOpenAiServer,
   waitForExit,
@@ -67,6 +68,18 @@ const getRequestDiffs = ({
 
 const stageGreeting = (gitDir: string) =>
   prepareRepo(gitDir, { 'index.ts': 'console.log("Hi");\n' }, { stage: true });
+
+// Makes git diff fail: git must read a blob that does not exist.
+const removeStagedBlob = async (gitDir: string, file: string) => {
+  const { stdout } = await runGit(['rev-parse', `:${file}`], gitDir);
+  const blob = stdout.trim();
+  rmSync(resolve(gitDir, '.git/objects', blob.slice(0, 2), blob.slice(2)), {
+    force: true
+  });
+  // Git reads the working tree file instead when it has the same content.
+  rmSync(resolve(gitDir, file));
+  return blob;
+};
 
 const writeHook = (hooksDir: string, name: string, script: string) => {
   const hookPath = resolve(hooksDir, name);
@@ -563,13 +576,7 @@ describe('the staged diff', () => {
   it('reports a failed git diff as a short error', async () => {
     const { gitDir, server, env } = await prepare();
     await stageGreeting(gitDir);
-    const { stdout } = await runGit(['rev-parse', ':index.ts'], gitDir);
-    // Without this file, git must read the missing blob.
-    rmSync(resolve(gitDir, 'index.ts'));
-    const blob = stdout.trim();
-    rmSync(resolve(gitDir, '.git/objects', blob.slice(0, 2), blob.slice(2)), {
-      force: true
-    });
+    const blob = await removeStagedBlob(gitDir, 'index.ts');
 
     const oco = await runCli(['--yes'], { cwd: gitDir, env });
 
@@ -651,5 +658,101 @@ describe('the staged diff', () => {
       expect(diff).toMatch(/^diff --git a\/(\S+) b\/\1\n/);
       expect(diff).not.toContain('\u001b');
     }
+  });
+});
+
+describe('the prepare-commit-msg hook', () => {
+  const installHook = async (gitDir: string, env: NodeJS.ProcessEnv) => {
+    const oco = await runCli(['hook', 'set'], { cwd: gitDir, env });
+    expect(await waitForExit(oco)).toBe(0);
+  };
+
+  // Keeps the file that git opens in the editor and does not change it.
+  const commitWithUntouchedMessage = async (
+    gitDir: string,
+    tempDir: string,
+    env: NodeJS.ProcessEnv
+  ) => {
+    const shown = resolve(tempDir, 'shown');
+    const git = await runProcess('git', ['commit'], {
+      cwd: gitDir,
+      env: { ...env, ...writeEditor(tempDir, `cp "$1" '${shown}'\n`) }
+    });
+
+    return {
+      exitCode: await waitForExit(git),
+      message: readFileSync(shown, 'utf8')
+    };
+  };
+
+  describe.each([';', 'auto'])('with core.commentChar=%s', (value) => {
+    const commentChar = value === 'auto' ? '#' : value;
+
+    it('does not commit an untouched message', async () => {
+      const { gitDir, tempDir, env } = await prepare({
+        response: `${MESSAGE}\n\nExplain the change`
+      });
+      await stageGreeting(gitDir);
+      await installHook(gitDir, env);
+      await runGit(['config', 'core.commentChar', value], gitDir);
+
+      const { exitCode, message } = await commitWithUntouchedMessage(
+        gitDir,
+        tempDir,
+        env
+      );
+
+      expect(exitCode).toBe(1);
+      expect(message).toContain(
+        `${commentChar} ${MESSAGE}\n${commentChar}\n${commentChar} Explain the change\n`
+      );
+      expect(message).toContain(`Remove the ${commentChar} above`);
+      await assertGitStatus(gitDir, 'A  index.ts');
+    });
+  });
+
+  it('does not commit an error as the message', async () => {
+    const { gitDir, tempDir, server, env } = await prepare({
+      response: () => ({
+        status: 404,
+        body: { error: { message: 'The model does not exist' } }
+      })
+    });
+    await stageGreeting(gitDir);
+    await installHook(gitDir, env);
+    await runGit(['config', 'core.commentChar', ';'], gitDir);
+
+    const { exitCode, message } = await commitWithUntouchedMessage(
+      gitDir,
+      tempDir,
+      env
+    );
+
+    expect(exitCode).toBe(1);
+    expect(message).toMatch(/^; .*Model 'gpt-4o-mini' not found/m);
+    expect(message).not.toContain('TTY');
+    expect(server.requestBodies).toHaveLength(1);
+    await assertGitStatus(gitDir, 'A  index.ts');
+  });
+
+  it('writes a failed git diff as a short error', async () => {
+    const { gitDir, server, env } = await prepare();
+    await stageGreeting(gitDir);
+    await installHook(gitDir, env);
+    const blob = await removeStagedBlob(gitDir, 'index.ts');
+    const messageFile = resolve(gitDir, '.git/COMMIT_EDITMSG');
+    writeFileSync(messageFile, '');
+
+    const hook = await runProcess(
+      resolve(gitDir, '.git/hooks/prepare-commit-msg'),
+      [messageFile],
+      { cwd: gitDir, env }
+    );
+
+    expect(await waitForExit(hook)).toBe(0);
+    const message = readFileSync(messageFile, 'utf8');
+    expect(message).toContain(blob);
+    expect(message).not.toContain('git diff');
+    expect(server.requestBodies).toHaveLength(0);
   });
 });

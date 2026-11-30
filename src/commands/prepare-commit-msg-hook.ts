@@ -6,8 +6,10 @@ import { intro, outro, spinner } from '@clack/prompts';
 import { generateCommitMessageByDiff } from '../generateCommitMessageFromGitDiff';
 import {
   getChangedFiles,
+  getCommentChar,
   getCurrentBranch,
   getDiff,
+  getGitErrorOutput,
   getStagedFiles,
   gitAdd
 } from '../utils/git';
@@ -16,6 +18,23 @@ import { addTicketReference } from '../utils/ticketReference';
 import { getConfig, OCO_AI_PROVIDER_ENUM } from './config';
 
 const [messageFilePath, commitSource] = process.argv.slice(2);
+
+// Comment every line, or an untouched message would commit the other lines
+const commentLines = (text: string, commentChar: string): string =>
+  text
+    .split('\n')
+    .map((line) => (line ? `${commentChar} ${line}` : commentChar))
+    .join('\n');
+
+const getHelp = (instruction: string, commentChar: string): string =>
+  commentLines(
+    [
+      `---------- [OpenCommit] ---------- ${commentChar}`,
+      instruction,
+      'To cancel the commit, just close this window without making any changes.'
+    ].join('\n'),
+    commentChar
+  );
 
 export const prepareCommitMessageHook = async (
   isStageAllFlag: Boolean = false
@@ -64,7 +83,10 @@ export const prepareCommitMessageHook = async (
     let commitMessage: string;
     try {
       commitMessage = await generateCommitMessageByDiff(
-        await getDiff({ files: staged })
+        await getDiff({ files: staged }),
+        false,
+        '',
+        Boolean(process.stdin.isTTY)
       );
     } catch (error) {
       spin.stop('Done');
@@ -82,14 +104,13 @@ export const prepareCommitMessageHook = async (
     }
 
     const fileContent = await fs.readFile(messageFilePath);
+    const commentChar = await getCommentChar();
+    const help = getHelp(
+      `Remove the ${commentChar} above to use this generated commit message.`,
+      commentChar
+    );
 
-    // Comment every line, or an untouched message would commit its body
-    const commentedMessage = commitMessage
-      .split('\n')
-      .map((line) => (line ? `# ${line}` : '#'))
-      .join('\n');
-
-    const messageWithComment = `${commentedMessage}\n\n# ---------- [OpenCommit] ---------- #\n# Remove the # above to use this generated commit message.\n# To cancel the commit, just close this window without making any changes.\n\n${fileContent.toString()}`;
+    const messageWithComment = `${commentLines(commitMessage, commentChar)}\n\n${help}\n\n${fileContent.toString()}`;
     const messageWithoutComment = `${commitMessage}\n\n${fileContent.toString()}`;
 
     const message = config.OCO_HOOK_AUTO_UNCOMMENT
@@ -99,11 +120,16 @@ export const prepareCommitMessageHook = async (
     await fs.writeFile(messageFilePath, message);
   } catch (error) {
     try {
-      outro(`${chalk.red('✖')} ${error}`);
+      const errorMessage = getGitErrorOutput(error);
+      outro(`${chalk.red('✖')} ${errorMessage}`);
       const fileContent = await fs.readFile(messageFilePath);
 
-      const commentedError = String(error).replace(new RegExp('^', 'gm'), '# ');
-      const message = `\n\n# ---------- [OpenCommit] ---------- #\n# Failed to generate the commit message.\n# To cancel the commit, just close this window without making any changes.\n\n${commentedError}\n\n${fileContent.toString()}`;
+      const commentChar = await getCommentChar();
+      const help = getHelp(
+        'Failed to generate the commit message.',
+        commentChar
+      );
+      const message = `\n\n${help}\n\n${commentLines(errorMessage, commentChar)}\n\n${fileContent.toString()}`;
 
       await fs.writeFile(messageFilePath, message);
     } catch (error) {

@@ -7,7 +7,8 @@ import { outro, spinner } from '@clack/prompts';
 
 /**
  * Returns what git printed, or the reason why it failed without output. It
- * leaves out the command line, which can have a message or many paths.
+ * leaves out the command line, which can have a message or many paths. For
+ * other errors, it returns the error message.
  */
 export const getGitErrorOutput = (error: unknown): string => {
   const { all, stderr, command, message } = error as ExecaError;
@@ -227,6 +228,15 @@ export const getDiff = async ({ files }: { files: string[] }) => {
 export const getCurrentBranch = async (): Promise<string> => {
   const { stdout } = await execa('git', ['branch', '--show-current']);
   return stdout.trim();
+};
+
+// Git resolves this setting, because its names and values depend on the
+// version of Git.
+export const getCommentChar = async (): Promise<string> => {
+  const { stdout } = await execa('git', ['stripspace', '--comment-lines'], {
+    input: 'x'
+  });
+  return stdout.slice(0, -' x'.length);
 };
 
 export const getGitDir = async (): Promise<string> => {
