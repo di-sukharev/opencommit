@@ -153,9 +153,13 @@ export const gitAdd = async ({ files }: { files: string[] }) => {
   gitAddSpinner.stop(`Staged ${files.length} files`);
 };
 
+// Lock files contain data, so a source file such as mutex-lock.ts is not one.
+// With branch lock files, pnpm adds the branch name to pnpm-lock.yaml.
+const LOCK_FILE =
+  /(\.lock(b|ed|file)?|[-.]lock\.(hcl|json|toml|txt|ya?ml)|pnpm-lock\.[^/]+\.yaml)$/;
+
 const isFileExcludedFromDiff = (file: string) =>
-  file.includes('.lock') ||
-  file.includes('-lock.') ||
+  LOCK_FILE.test(file) ||
   file.includes('.svg') ||
   file.includes('.png') ||
   file.includes('.jpg') ||

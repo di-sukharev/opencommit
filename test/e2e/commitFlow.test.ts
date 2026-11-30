@@ -579,4 +579,47 @@ describe('the staged diff', () => {
     expect(output).not.toMatch(/^\s+at |node:internal|git diff/m);
     expect(server.requestBodies).toHaveLength(0);
   });
+
+  it('excludes lock files and keeps source files with similar names', async () => {
+    const { gitDir, server, env } = await prepare();
+    const sources = [
+      'index.ts',
+      'mutex-lock.ts',
+      'src/file.lock.ts',
+      'src/cache.locks/index.ts',
+      'yarn.lock.d/index.ts'
+    ];
+    const lockFiles = [
+      'package-lock.json',
+      'yarn.lock',
+      'pnpm-lock.yaml',
+      'pnpm-lock.feature.yaml',
+      'Cargo.lock',
+      'composer.lock',
+      'poetry.lock',
+      'bun.lockb',
+      'gradle.lockfile',
+      'demo.opam.locked',
+      'conda-lock.yml',
+      'requirements-lock.txt',
+      'packages.lock.json',
+      'packages/app/.terraform.lock.hcl'
+    ];
+    const files = [...sources, ...lockFiles];
+    await prepareRepo(
+      gitDir,
+      Object.fromEntries(files.map((file) => [file, `content of ${file}\n`])),
+      { stage: true }
+    );
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(0);
+    const sentFiles = [
+      ...getRequestDiffs(server)
+        .join('\n')
+        .matchAll(/^\+content of (.+)$/gm)
+    ].map(([, file]) => file);
+    expect(sentFiles.sort()).toEqual(sources.sort());
+  });
 });

@@ -510,7 +510,7 @@ coverage/
 
 This helps prevent opencommit from uploading artifacts and large files.
 
-By default, opencommit ignores files matching: `*-lock.*` and `*.lock`
+By default, opencommit ignores lock files, such as `package-lock.json`, `pnpm-lock.yaml` and `Cargo.lock`. It does not ignore source files with similar names, such as `mutex-lock.ts`.
 
 ## Git hook (KILLER FEATURE)
 
