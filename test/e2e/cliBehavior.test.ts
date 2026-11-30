@@ -1113,6 +1113,42 @@ it('saves provider credentials without displaying them', async () => {
   }
 });
 
+it('config set keeps every = after the first one in a value', async () => {
+  const homeDir = await prepareTempDir();
+  const apiKey = 'test-padded-key==';
+  const apiUrl = 'https://gateway.example/v1?tenant=a&region=b';
+
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [
+        getCliPath(),
+        'config',
+        'set',
+        `OCO_API_KEY=${apiKey}`,
+        `OCO_API_URL=${apiUrl}`,
+        'OCO_API_CUSTOM_HEADERS={"X-Token":"a=b=="}'
+      ],
+      {
+        cwd: homeDir,
+        env: { ...process.env, HOME: homeDir },
+        encoding: 'utf8'
+      }
+    );
+
+    expect(result.status).toBe(0);
+    expect(
+      iniParse(readFileSync(resolve(homeDir, '.opencommit'), 'utf8'))
+    ).toMatchObject({
+      OCO_API_KEY: apiKey,
+      OCO_API_URL: apiUrl,
+      OCO_API_CUSTOM_HEADERS: { 'X-Token': 'a=b==' }
+    });
+  } finally {
+    rmSync(homeDir, { force: true, recursive: true });
+  }
+});
+
 it('uses a key prompted for a repository provider without saving it globally', async () => {
   const { gitDir, cleanup } = await prepareEnvironment();
   const homeDir = await prepareTempDir();

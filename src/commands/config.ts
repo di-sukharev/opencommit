@@ -1510,7 +1510,10 @@ export const configCommand = command(
           throw new Error('No config keys specified for set mode');
         }
         await setConfig(
-          keyValues.map((keyValue) => keyValue.split('=') as [string, string])
+          // Split on the first "=" only, because a value can contain more.
+          keyValues.map(
+            (keyValue) => keyValue.split(/=(.*)/s) as [string, string]
+          )
         );
       } else {
         throw new Error(
