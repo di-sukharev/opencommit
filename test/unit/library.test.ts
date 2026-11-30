@@ -1,6 +1,6 @@
 import { createServer, IncomingMessage, Server } from 'http';
 import { AddressInfo, connect } from 'net';
-import { MODEL_LIST } from '../../src/commands/config';
+import { DEFAULT_CONFIG, MODEL_LIST } from '../../src/commands/config';
 import { generateCommitMessage } from '../../src/index';
 import { GenerateCommitMessageErrorEnum } from '../../src/utils/generateCommitMessageErrors';
 
@@ -213,6 +213,20 @@ describe('generateCommitMessage', () => {
     expect(authorization).toBe('Bearer library-key');
     expect(body.model).toBe(MODEL_LIST.openai[0]);
     expect(body.messages[0].content).not.toContain('GitMoji');
+  });
+
+  it('treats an undefined option as omitted', async () => {
+    const config = { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl };
+    const undefinedOptions = Object.fromEntries(
+      Object.keys(DEFAULT_CONFIG).map((key) => [key, undefined])
+    );
+
+    await generateCommitMessage(DIFF, { config });
+    await generateCommitMessage(DIFF, {
+      config: { ...undefinedOptions, ...config }
+    });
+
+    expect(requests[1].body).toEqual(requests[0].body);
   });
 
   it('uses the conventional commit prompt module', async () => {

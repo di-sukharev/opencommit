@@ -6,6 +6,7 @@ import {
 } from './commands/config';
 import { generateCommitMessageWithConfig } from './generateCommitMessageFromGitDiff';
 import { getI18nLocal } from './i18n';
+import { omitUndefined } from './utils/omitUndefined';
 
 // The build emits `out/index.d.cts` from this file alone. Keep the public types
 // in this file and give exported functions explicit types.
@@ -79,7 +80,7 @@ const resolveConfig = (config: OpenCommitConfig): ConfigType => {
 
   return {
     ...DEFAULT_CONFIG,
-    ...config,
+    ...omitUndefined(config),
     OCO_AI_PROVIDER: provider as OCO_AI_PROVIDER_ENUM,
     OCO_MODEL: config.OCO_MODEL ?? getDefaultModel(provider),
     OCO_LANGUAGE: language,
