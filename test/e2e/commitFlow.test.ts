@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { execFileSync } from 'child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'fs';
 import { resolve } from 'path';
 import 'cli-testing-library/extend-expect';
 import {
@@ -48,6 +57,13 @@ const prepare = async ({
     env: getMockOpenAiEnv(server.baseUrl, { HOME: environment.tempDir })
   };
 };
+
+const getRequestDiffs = ({
+  requestBodies
+}: Pick<
+  Awaited<ReturnType<typeof startMockOpenAiServer>>,
+  'requestBodies'
+>): string[] => requestBodies.map(({ messages }) => messages.at(-1).content);
 
 const stageGreeting = (gitDir: string) =>
   prepareRepo(gitDir, { 'index.ts': 'console.log("Hi");\n' }, { stage: true });
@@ -448,4 +464,53 @@ describe('a missing model', () => {
       expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
     }
   );
+});
+
+describe('the staged diff', () => {
+  it('includes files with special characters in their names', async () => {
+    const { gitDir, server, env } = await prepare();
+    const untracked = ['quote".ts', 'tab\tname.ts', 'back\\slash.ts'];
+    await prepareRepo(
+      gitDir,
+      { '日本.ts': 'export const old = true;\n' },
+      { commitMessage: 'feat: add a file' }
+    );
+    const files = ['日本.ts', ...untracked];
+    for (const [index, file] of files.entries()) {
+      writeRepoFile(gitDir, file, `export const value${index} = true;\n`);
+    }
+
+    const oco = await runCli([], { cwd: gitDir, env });
+    await oco.findByText(/Do you want to stage all files/);
+    oco.userEvent.keyboard('[Enter]');
+    await confirmMessage(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    const [diff] = getRequestDiffs(server);
+    for (const index of files.keys()) {
+      expect(diff).toContain(`+export const value${index} = true;`);
+    }
+    const { stdout } = await runGit(
+      ['show', '--name-only', '--pretty=', '-z'],
+      gitDir
+    );
+    expect(stdout.split('\0').filter(Boolean).sort()).toEqual(files.sort());
+  });
+
+  it('shows a rename without the content of the file', async () => {
+    const { gitDir, server, env } = await prepare();
+    await prepareRepo(
+      gitDir,
+      { 'old.ts': 'export const value = true;\n' },
+      { commitMessage: 'feat: add a file' }
+    );
+    await runGit(['mv', 'old.ts', 'new.ts'], gitDir);
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(0);
+    const [diff] = getRequestDiffs(server);
+    expect(diff).toContain('rename from old.ts\nrename to new.ts');
+    expect(diff).not.toContain('export const value');
+  });
 });

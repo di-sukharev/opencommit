@@ -22,9 +22,9 @@ export const assertGitRepo = async () => {
   }
 };
 
-// const excludeBigFilesFromDiff = ['*-lock.*', '*.lock'].map(
-//   (file) => `:(exclude)${file}`
-// );
+// Git quotes special characters in file names, except in output with `-z`.
+const splitFields = (output: string): string[] =>
+  output.split('\0').filter(Boolean);
 
 export const getOpenCommitIgnore = async (): Promise<Ignore> => {
   const gitDir = await getGitDir();
@@ -68,13 +68,21 @@ export const getStagedFiles = async (): Promise<string[]> => {
 
   const { stdout: files } = await execa(
     'git',
-    ['diff', '--name-only', '--cached', '--relative'],
+    [
+      'diff',
+      '--name-only',
+      '--cached',
+      '--relative',
+      // A renamed file needs both paths, or git shows it as a new file
+      '--no-renames',
+      '-z'
+    ],
     { cwd: gitDir }
   );
 
   if (!files) return [];
 
-  const filesList = files.split('\n');
+  const filesList = splitFields(files);
 
   const ig = await getOpenCommitIgnore();
   const allowedFiles = filesList.filter((file) => !ig.ignores(file));
@@ -87,21 +95,19 @@ export const getStagedFiles = async (): Promise<string[]> => {
 export const getChangedFiles = async (): Promise<string[]> => {
   const gitDir = await getGitDir();
 
-  const { stdout: modified } = await execa('git', ['ls-files', '--modified'], {
-    cwd: gitDir
-  });
-
-  const { stdout: others } = await execa(
+  const { stdout: modified } = await execa(
     'git',
-    ['ls-files', '--others', '--exclude-standard'],
+    ['ls-files', '--modified', '-z'],
     { cwd: gitDir }
   );
 
-  const files = [...modified.split('\n'), ...others.split('\n')].filter(
-    (file) => !!file
+  const { stdout: others } = await execa(
+    'git',
+    ['ls-files', '--others', '--exclude-standard', '-z'],
+    { cwd: gitDir }
   );
 
-  return files.sort();
+  return [...splitFields(modified), ...splitFields(others)].sort();
 };
 
 export const gitAdd = async ({ files }: { files: string[] }) => {
