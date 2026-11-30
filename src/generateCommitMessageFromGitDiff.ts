@@ -16,6 +16,7 @@ import { getEngine } from './utils/engine';
 import { isModelNotFoundError, getSuggestedModels } from './utils/errors';
 import { GenerateCommitMessageErrorEnum } from './utils/generateCommitMessageErrors';
 import { mergeDiffs } from './utils/mergeDiffs';
+import { isReasoningModel } from './utils/reasoningModel';
 import {
   AsyncTask,
   runTasksWithConcurrency
@@ -159,18 +160,19 @@ export const generateCommitMessageWithConfig = async (
     (msg) => tokenCount(msg.content as string) + 4
   ).reduce((a, b) => a + b, 0);
 
-  const isReasoningModel =
-    typeof config.OCO_REASONING === 'boolean'
-      ? config.OCO_REASONING
-      : /^(o[1-9]|gpt-5)/.test(config.OCO_MODEL) ||
-        (config.OCO_AI_PROVIDER === OCO_AI_PROVIDER_ENUM.GROQ &&
-          isGroqReasoningModel(config.OCO_MODEL));
+  const isGroqReasoning =
+    config.OCO_AI_PROVIDER === OCO_AI_PROVIDER_ENUM.GROQ &&
+    isGroqReasoningModel(config.OCO_MODEL);
+  const isReasoning = isReasoningModel(
+    config.OCO_MODEL,
+    config.OCO_REASONING ?? (isGroqReasoning || undefined)
+  );
 
   const maxInputTokens =
     config.OCO_TOKENS_MAX_INPUT ??
     DEFAULT_TOKEN_LIMITS.DEFAULT_MAX_TOKENS_INPUT;
 
-  const maxOutputTokens = isReasoningModel
+  const maxOutputTokens = isReasoning
     ? (config.OCO_REASONING_MAX_TOKENS ??
       DEFAULT_TOKEN_LIMITS.DEFAULT_MAX_REASONING)
     : (config.OCO_TOKENS_MAX_OUTPUT ??

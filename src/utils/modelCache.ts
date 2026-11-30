@@ -6,9 +6,17 @@ import { MODEL_LIST, OCO_AI_PROVIDER_ENUM } from '../commands/config';
 const MODEL_CACHE_PATH = pathJoin(homedir(), '.opencommit-models.json');
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+// Version 2 separates the lists by base URL. Files of other versions, such as
+// the empty object of an interrupted refresh, count as no cache.
+const CACHE_VERSION = 2;
+
+/** Model lists by provider, then by base URL ('' is the default URL). */
+type CachedModels = Record<string, Record<string, string[]>>;
+
 interface ModelCache {
+  version: typeof CACHE_VERSION;
   timestamp: number;
-  models: Record<string, string[]>;
+  models: CachedModels;
 }
 
 function readCache(): ModelCache | null {
@@ -16,16 +24,17 @@ function readCache(): ModelCache | null {
     if (!existsSync(MODEL_CACHE_PATH)) {
       return null;
     }
-    const data = readFileSync(MODEL_CACHE_PATH, 'utf8');
-    return JSON.parse(data);
+    const cache = JSON.parse(readFileSync(MODEL_CACHE_PATH, 'utf8'));
+    return cache?.version === CACHE_VERSION ? cache : null;
   } catch {
     return null;
   }
 }
 
-function writeCache(models: Record<string, string[]>): void {
+function writeCache(models: CachedModels): void {
   try {
     const cache: ModelCache = {
+      version: CACHE_VERSION,
       timestamp: Date.now(),
       models
     };
@@ -213,10 +222,12 @@ export async function fetchModelsForProvider(
   forceRefresh: boolean = false
 ): Promise<string[]> {
   const cache = readCache();
+  const providerCache = cache?.models[provider];
+  const cacheKey = baseUrl ?? '';
 
   // Return cached models if valid (unless force refresh)
-  if (!forceRefresh && isCacheValid(cache) && cache!.models[provider]) {
-    return cache!.models[provider];
+  if (!forceRefresh && isCacheValid(cache) && providerCache?.[cacheKey]) {
+    return providerCache[cacheKey];
   }
 
   let models: string[] = [];
@@ -296,16 +307,12 @@ export async function fetchModelsForProvider(
   }
 
   // Update cache
-  const existingCache = cache?.models || {};
-  existingCache[provider] = models;
-  writeCache(existingCache);
+  writeCache({
+    ...cache?.models,
+    [provider]: { ...providerCache, [cacheKey]: models }
+  });
 
   return models;
-}
-
-export function getModelsForProvider(provider: string): string[] {
-  const providerKey = provider.toLowerCase() as keyof typeof MODEL_LIST;
-  return MODEL_LIST[providerKey] || MODEL_LIST.openai;
 }
 
 export function clearModelCache(): void {
@@ -328,14 +335,13 @@ export function getCacheInfo(): {
   }
   return {
     timestamp: cache.timestamp,
-    providers: Object.keys(cache.models || {})
+    providers: Object.keys(cache.models)
   };
 }
 
-export function getCachedModels(provider: string): string[] | null {
-  const cache = readCache();
-  if (!cache || !cache.models[provider]) {
-    return null;
-  }
-  return cache.models[provider];
+export function getCachedModels(
+  provider: string,
+  baseUrl?: string
+): string[] | null {
+  return readCache()?.models[provider]?.[baseUrl ?? ''] ?? null;
 }

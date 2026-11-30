@@ -130,7 +130,8 @@ describe('config', () => {
         OCO_TICKET_FROM_BRANCH: 'true',
         OCO_OMIT_SCOPE: 'true',
         OCO_REASONING: 'true',
-        OCO_REASONING_MAX_TOKENS: '2048'
+        OCO_REASONING_MAX_TOKENS: '2048',
+        OCO_OLLAMA_THINK: 'false'
       });
 
       const config = getConfig({
@@ -150,6 +151,7 @@ describe('config', () => {
       expect(config.OCO_OMIT_SCOPE).toEqual(true);
       expect(config.OCO_REASONING).toEqual(true);
       expect(config.OCO_REASONING_MAX_TOKENS).toEqual(2048);
+      expect(config.OCO_OLLAMA_THINK).toEqual(false);
     });
 
     it.each([
@@ -271,7 +273,7 @@ describe('config', () => {
     });
 
     it.each([
-      ['openrouter', 'openai/gpt-4o-mini'],
+      ['openrouter', 'openai/gpt-6-luna'],
       ['anthropic', 'claude-sonnet-4-6'],
       ['llamacpp', '']
     ])(
@@ -299,7 +301,7 @@ describe('config', () => {
 
       expect(
         getConfig({ globalPath: globalConfigFile.filePath }).OCO_MODEL
-      ).toBe('openai/gpt-4o-mini');
+      ).toBe('openai/gpt-6-luna');
     });
 
     it.each(['', '   ', 'null', 'undefined'])(
@@ -321,7 +323,7 @@ describe('config', () => {
         ).toMatchObject({
           OCO_AI_PROVIDER: 'openrouter',
           OCO_API_KEY: 'test-gateway-key',
-          OCO_MODEL: 'openai/gpt-4o-mini'
+          OCO_MODEL: 'openai/gpt-6-luna'
         });
       }
     );
@@ -340,7 +342,7 @@ describe('config', () => {
           globalPath: globalConfigFile.filePath,
           envPath: envConfigFile.filePath
         }).OCO_MODEL
-      ).toBe('openai/gpt-4o-mini');
+      ).toBe('openai/gpt-6-luna');
     });
 
     it.each(['openai', 'openrouter'])(
@@ -612,7 +614,7 @@ describe('config', () => {
 
       expect(
         getConfig({ globalPath: globalConfigFile.filePath }).OCO_MODEL
-      ).toBe('openai/gpt-4o-mini');
+      ).toBe('openai/gpt-6-luna');
     });
 
     it('drops the old provider transport and preserves the saved model and unrelated settings', async () => {
@@ -754,6 +756,46 @@ describe('config', () => {
       );
     });
 
+    it.each([
+      {
+        name: 'keeps the key of a removed provider with its replacement URL',
+        changes: {
+          OCO_AI_PROVIDER: 'openai',
+          OCO_API_URL: 'https://router.requesty.ai/v1'
+        },
+        apiKey: 'test-gateway-key'
+      },
+      {
+        name: 'drops the key of a removed provider without a URL',
+        changes: { OCO_AI_PROVIDER: 'openai' },
+        apiKey: undefined
+      },
+      {
+        name: 'drops the key of a removed provider for another provider',
+        changes: {
+          OCO_AI_PROVIDER: 'anthropic',
+          OCO_API_URL: 'https://anthropic.example'
+        },
+        apiKey: undefined
+      }
+    ])('$name', async ({ changes, apiKey }) => {
+      globalConfigFile = await generateConfig('.opencommit', {
+        OCO_AI_PROVIDER: 'requesty',
+        OCO_API_KEY: 'test-gateway-key',
+        OCO_API_URL: 'https://old-gateway.example/v1'
+      });
+
+      setConfig(Object.entries(changes), globalConfigFile.filePath);
+
+      expect(
+        getConfig({ globalPath: globalConfigFile.filePath })
+      ).toMatchObject({
+        OCO_API_URL: undefined,
+        ...changes,
+        OCO_API_KEY: apiKey
+      });
+    });
+
     it('should set new config values', async () => {
       globalConfigFile = await generateConfig('.opencommit', {});
       await setConfig(
@@ -798,7 +840,8 @@ describe('config', () => {
           [CONFIG_KEYS.OCO_TICKET_FROM_BRANCH, 'true'],
           [CONFIG_KEYS.OCO_ONE_LINE_COMMIT, 'false'],
           [CONFIG_KEYS.OCO_REASONING, 'true'],
-          [CONFIG_KEYS.OCO_REASONING_MAX_TOKENS, '1024']
+          [CONFIG_KEYS.OCO_REASONING_MAX_TOKENS, '1024'],
+          [CONFIG_KEYS.OCO_OLLAMA_THINK, 'false']
         ],
         globalConfigFile.filePath
       );
@@ -815,6 +858,7 @@ describe('config', () => {
       expect(config.OCO_ONE_LINE_COMMIT).toEqual(false);
       expect(config.OCO_REASONING).toEqual(true);
       expect(config.OCO_REASONING_MAX_TOKENS).toEqual(1024);
+      expect(config.OCO_OLLAMA_THINK).toEqual(false);
     });
 
     it('should throw an error for unsupported config keys', async () => {

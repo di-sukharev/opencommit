@@ -9,9 +9,12 @@ import { join as pathJoin, resolve as pathResolve } from 'path';
 import { COMMANDS } from './ENUMS';
 import { TEST_MOCK_TYPES } from '../engine/testAi';
 import { getI18nLocal, i18n } from '../i18n';
+import { omitUndefined } from '../utils/omitUndefined';
 import {
+  getRemovedProvider,
   getRemovedProviderMessage,
-  OCO_AI_PROVIDER_ENUM
+  OCO_AI_PROVIDER_ENUM,
+  sendsApiKeyToApiUrl
 } from '../utils/provider';
 
 export { OCO_AI_PROVIDER_ENUM } from '../utils/provider';
@@ -51,50 +54,16 @@ export enum CONFIG_MODES {
 }
 
 export const MODEL_LIST = {
-  openai: [
-    'gpt-4o-mini',
-    'gpt-3.5-turbo',
-    'gpt-3.5-turbo-instruct',
-    'gpt-3.5-turbo-0613',
-    'gpt-3.5-turbo-0301',
-    'gpt-3.5-turbo-1106',
-    'gpt-3.5-turbo-0125',
-    'gpt-3.5-turbo-16k',
-    'gpt-3.5-turbo-16k-0613',
-    'gpt-3.5-turbo-16k-0301',
-    'gpt-4',
-    'gpt-4-0314',
-    'gpt-4-0613',
-    'gpt-4-1106-preview',
-    'gpt-4-0125-preview',
-    'gpt-4-turbo-preview',
-    'gpt-4-vision-preview',
-    'gpt-4-1106-vision-preview',
-    'gpt-4-turbo',
-    'gpt-4-turbo-2024-04-09',
-    'gpt-4-32k',
-    'gpt-4-32k-0314',
-    'gpt-4-32k-0613',
-    'gpt-4o',
-    'gpt-4o-2024-05-13',
-    'gpt-4o-mini-2024-07-18'
-  ],
+  openai: ['gpt-6-luna', 'gpt-6.1-terra'],
 
   anthropic: [
     'claude-sonnet-4-6',
     'claude-opus-4-8',
-    'claude-sonnet-4-5-20250929',
     'claude-haiku-4-5-20251001',
     'claude-haiku-5-5'
   ],
 
-  gemini: [
-    'gemini-1.5-flash',
-    'gemini-1.5-pro',
-    'gemini-1.0-pro',
-    'gemini-pro-vision',
-    'text-embedding-004'
-  ],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
 
   groq: [
     'openai/gpt-oss-120b', // GPT-OSS 120B (default one)
@@ -153,7 +122,8 @@ export const MODEL_LIST = {
   // output_modalities: 'text'
   // https://openrouter.ai/api/v1/models
   openrouter: [
-    'openai/gpt-4o-mini', // used by default
+    'openai/gpt-6-luna', // used by default
+    'openai/gpt-4o-mini',
     '01-ai/yi-large',
     'aetherwiing/mn-starcannon-12b',
     'agentica-org/deepcoder-14b-preview:free',
@@ -815,6 +785,7 @@ export const configValidators = {
       typeof value === 'boolean',
       'Must be true or false'
     );
+    return value;
   }
 };
 
@@ -837,14 +808,14 @@ export const PROVIDER_API_KEY_URLS: Record<string, string | null> = {
 };
 
 export const RECOMMENDED_MODELS: Record<string, string> = {
-  [OCO_AI_PROVIDER_ENUM.OPENAI]: 'gpt-4o-mini',
+  [OCO_AI_PROVIDER_ENUM.OPENAI]: 'gpt-6-luna',
   [OCO_AI_PROVIDER_ENUM.ANTHROPIC]: 'claude-sonnet-4-6',
-  [OCO_AI_PROVIDER_ENUM.GEMINI]: 'gemini-1.5-flash',
+  [OCO_AI_PROVIDER_ENUM.GEMINI]: 'gemini-3.5-flash-lite',
   [OCO_AI_PROVIDER_ENUM.GROQ]: 'openai/gpt-oss-120b',
   [OCO_AI_PROVIDER_ENUM.MISTRAL]: 'mistral-small-latest',
   [OCO_AI_PROVIDER_ENUM.DEEPSEEK]: 'deepseek-v4-flash',
   [OCO_AI_PROVIDER_ENUM.MINIMAX]: 'MiniMax-M3',
-  [OCO_AI_PROVIDER_ENUM.OPENROUTER]: 'openai/gpt-4o-mini'
+  [OCO_AI_PROVIDER_ENUM.OPENROUTER]: 'openai/gpt-6-luna'
 };
 
 export type ConfigType = {
@@ -878,29 +849,6 @@ export type ConfigType = {
 export const defaultConfigPath = pathJoin(homedir(), '.opencommit');
 export const defaultEnvPath = pathResolve(process.cwd(), '.env');
 
-const assertConfigsAreValid = (config: Record<string, any>) => {
-  for (const [key, value] of Object.entries(config)) {
-    if (!value) continue;
-
-    if (typeof value === 'string' && ['null', 'undefined'].includes(value)) {
-      config[key] = undefined;
-      continue;
-    }
-
-    try {
-      const validate = configValidators[key as CONFIG_KEYS];
-      validate(value, config);
-    } catch (error) {
-      outro(`Unknown '${key}' config option or missing validator.`);
-      outro(
-        `Manually fix the '.env' file or global '~/.opencommit' config file.`
-      );
-
-      process.exit(1);
-    }
-  }
-};
-
 enum OCO_PROMPT_MODULE_ENUM {
   CONVENTIONAL_COMMIT = 'conventional-commit',
   COMMITLINT = '@commitlint'
@@ -927,11 +875,6 @@ export const DEFAULT_CONFIG = {
   OCO_GITPUSH: true, // todo: deprecate
   OCO_HOOK_AUTO_UNCOMMENT: false
   // OCO_REASONING: is intentionally omitted to default to 'undefined' and preserve auto-detection.
-};
-
-const initGlobalConfig = (configPath: string = defaultConfigPath) => {
-  writeFileSync(configPath, iniStringify(DEFAULT_CONFIG), 'utf8');
-  return DEFAULT_CONFIG;
 };
 
 const parseConfigVarValue = (value?: any) => {
@@ -992,6 +935,7 @@ const getEnvConfig = (env: NodeJS.ProcessEnv) => {
     OCO_OMIT_SCOPE: parseConfigVarValue(env.OCO_OMIT_SCOPE),
     OCO_REASONING_MAX_TOKENS: parseConfigVarValue(env.OCO_REASONING_MAX_TOKENS),
     OCO_REASONING: parseConfigVarValue(env.OCO_REASONING),
+    OCO_OLLAMA_THINK: parseConfigVarValue(env.OCO_OLLAMA_THINK),
 
     OCO_GITPUSH: parseConfigVarValue(env.OCO_GITPUSH), // todo: deprecate
     OCO_HOOK_AUTO_UNCOMMENT:
@@ -1105,11 +1049,17 @@ export const updateGlobalConfig = (
     );
   }
 
-  const config = getProviderConfigFallback(
-    globalConfig,
-    changes.OCO_AI_PROVIDER
-  );
-  setGlobalConfig({ ...config, ...changes }, configPath);
+  // The openai provider replaces a removed provider only together with a URL.
+  // Without a URL, the saved gateway key would go to OpenAI.
+  const replacesRemovedProvider =
+    getRemovedProvider(globalConfig.OCO_AI_PROVIDER) &&
+    changes.OCO_AI_PROVIDER === OCO_AI_PROVIDER_ENUM.OPENAI &&
+    changes.OCO_API_URL;
+  const config = replacesRemovedProvider
+    ? globalConfig
+    : getProviderConfigFallback(globalConfig, changes.OCO_AI_PROVIDER);
+  // An undefined change removes the key. ini would save the text "undefined".
+  setGlobalConfig(omitUndefined({ ...config, ...changes }), configPath);
 };
 
 let sessionApiKey:
@@ -1216,6 +1166,26 @@ export const getConfig = ({
   return cleanConfig as ConfigType;
 };
 
+/** Says which saved URL receives the key of a command that sets no URL. */
+const getKeyDestinationNotice = (
+  changes: Partial<ConfigType>,
+  { OCO_AI_PROVIDER: provider, OCO_API_URL: apiUrl }: Partial<ConfigType>
+): string | undefined => {
+  if (
+    !changes.OCO_API_KEY ||
+    changes.OCO_API_URL ||
+    !apiUrl ||
+    !URL.canParse(apiUrl) ||
+    !sendsApiKeyToApiUrl(provider)
+  ) {
+    return undefined;
+  }
+
+  // The credentials and the query of a URL can contain secrets.
+  const { origin, pathname } = new URL(apiUrl);
+  return `OpenCommit will send this key to the saved URL ${origin}${pathname}. To clear this URL, remove the OCO_API_URL line from ~/.opencommit`;
+};
+
 export const setConfig = (
   keyValues: [key: string, value: string | boolean | number | null][],
   globalConfigPath: string = defaultConfigPath
@@ -1254,6 +1224,12 @@ export const setConfig = (
   updateGlobalConfig(configToSet, globalConfigPath, config.OCO_AI_PROVIDER);
 
   outro(`${chalk.green('✔')} config successfully set`);
+
+  const keyDestinationNotice = getKeyDestinationNotice(
+    configToSet,
+    getGlobalConfig(globalConfigPath)
+  );
+  if (keyDestinationNotice) outro(keyDestinationNotice);
 };
 
 // --- HELP MESSAGE GENERATION ---
@@ -1503,7 +1479,10 @@ export const configCommand = command(
           throw new Error('No config keys specified for set mode');
         }
         await setConfig(
-          keyValues.map((keyValue) => keyValue.split('=') as [string, string])
+          // Split on the first "=" only, because a value can contain more.
+          keyValues.map(
+            (keyValue) => keyValue.split(/=(.*)/s) as [string, string]
+          )
         );
       } else {
         throw new Error(

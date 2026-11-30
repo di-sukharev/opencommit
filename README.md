@@ -54,7 +54,7 @@ Running `git add` is optional, `oco` will do it for you.
 You can also run it with local model through ollama:
 
 - install and start ollama
-- run `ollama run mistral` (do this only once, to pull model)
+- run `ollama pull llama3:8b` (only once)
 - run (in your project directory):
 
 ```sh
@@ -62,14 +62,14 @@ git add <files...>
 oco config set OCO_AI_PROVIDER='ollama' OCO_MODEL='llama3:8b'
 ```
 
-Default model is `mistral`.
+OpenCommit has no default model for Ollama. Set `OCO_MODEL` to a model that you pulled.
 
 If you have ollama that is set up in docker/ on another machine with GPUs (not locally), you can change the default endpoint url.
 
 You can do so by setting the `OCO_API_URL` environment variable as follows:
 
 ```sh
-oco config set OCO_API_URL='http://192.168.1.10:11434/api/chat'
+oco config set OCO_API_URL='http://192.168.1.10:11434'
 ```
 
 where 192.168.1.10 is example of endpoint URL, where you have ollama set up.
@@ -155,7 +155,7 @@ Create a `.env` file and add OpenCommit config variables there like this:
 OCO_AI_PROVIDER=<openai (default), anthropic, azure, ollama, llamacpp, mlx, gemini, flowise, groq, mistral, deepseek, minimax, openrouter>
 OCO_API_KEY=<your OpenAI API token> // or other LLM provider API token
 OCO_API_URL=<may be used to set proxy path to OpenAI api>
-OCO_API_CUSTOM_HEADERS=<JSON string of custom HTTP headers to include in API requests>
+OCO_API_CUSTOM_HEADERS=<JSON string of custom HTTP headers for openai, groq, deepseek, minimax, ollama and llamacpp>
 OCO_TOKENS_MAX_INPUT=<max model token limit (default: 4096)>
 OCO_TOKENS_MAX_OUTPUT=<max response tokens (default: 500)>
 OCO_REASONING=<override reasoning-model auto-detection with true or false; omitted by default>
@@ -164,7 +164,7 @@ OCO_DESCRIPTION=<postface a message with ~3 sentences description of the changes
 OCO_EMOJI=<boolean, add GitMoji>
 OCO_EMOJI_POSITION_BEFORE_DESCRIPTION=<boolean, place GitMoji immediately before the commit subject; default: false>
 OCO_EMOJI_FULL_SPEC=<boolean, use the full GitMoji specification, same as the --fgm flag; default: false>
-OCO_MODEL=<either 'gpt-4o-mini' (default), 'gpt-4o', 'gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo', 'gpt-3.5-turbo-0125', 'gpt-4-1106-preview', 'gpt-4-turbo-preview' or 'gpt-4-0125-preview' or any Anthropic or Ollama model or any string basically, but it should be a valid model name>
+OCO_MODEL=<a model of your provider; 'gpt-6-luna' is the default for OpenAI>
 OCO_LANGUAGE=<locale, scroll to the bottom to see options>
 OCO_MESSAGE_TEMPLATE_PLACEHOLDER=<message template placeholder, default: '$msg'>
 OCO_PROMPT_MODULE=<either conventional-commit or @commitlint, default: conventional-commit>
@@ -172,18 +172,18 @@ OCO_ONE_LINE_COMMIT=<one line commit message, default: false>
 OCO_TICKET_FROM_BRANCH=<boolean, reference the ticket ID from the branch name in the message; default: false>
 ```
 
-Global configs are same as local configs, but they are stored in the global `~/.opencommit` config file and set with `oco config set` command, e.g. `oco config set OCO_MODEL=gpt-4o`.
+Global configs are same as local configs, but they are stored in the global `~/.opencommit` config file and set with `oco config set` command, e.g. `oco config set OCO_MODEL=gpt-6.1-terra`.
 
 When you switch providers, set the new provider's API key, model, and any required endpoint or custom headers. Put `OCO_AI_PROVIDER` alongside the API key when you select a different provider in a repository's `.env` file or in the shell. A key, endpoint, or custom header configured without a provider applies to the globally configured provider. If OpenCommit prompts for a key for a repository provider that differs from the global provider, it uses the key for the current run.
 
 ### Global config for all repos
 
-Local config still has more priority than Global config, but you may set `OCO_MODEL` and `OCO_LOCALE` globally and set local configs for `OCO_EMOJI` and `OCO_DESCRIPTION` per repo which is more convenient.
+Local config still has more priority than Global config, but you may set `OCO_MODEL` and `OCO_LANGUAGE` globally and set local configs for `OCO_EMOJI` and `OCO_DESCRIPTION` per repo which is more convenient.
 
 Simply set any of the variables above like this:
 
 ```sh
-oco config set OCO_MODEL=gpt-4o-mini
+oco config set OCO_MODEL=gpt-6-luna
 ```
 
 To see all available configuration parameters and their accepted values:
@@ -233,7 +233,7 @@ Other config options are behaving the same.
 
 ### Output WHY the changes were done (WIP)
 
-You can set the `OCO_WHY` config to `true` to have OpenCommit output a short description of WHY the changes were done after the commit message. Default is `false`.
+You can set the `OCO_WHY` config to `true` to have OpenCommit describe WHY the changes were done. Default is `false`. This option works only with the `@commitlint` prompt module.
 
 To make this perform accurate we must store 'what files do' in some kind of an index or embedding and perform a lookup (kinda RAG) for the accurate git commit message. If you feel like building this comment on this ticket https://github.com/di-sukharev/opencommit/issues/398 and let's go from there together.
 
@@ -241,20 +241,14 @@ To make this perform accurate we must store 'what files do' in some kind of an i
 oco config set OCO_WHY=true
 ```
 
-### Switch to GPT-4 or other models
+### Switch to another model
 
-By default, OpenCommit uses `gpt-4o-mini` model.
+With OpenAI, OpenCommit uses the `gpt-6-luna` model by default.
 
-You may switch to gpt-4o which performs better, but costs more 🤠
-
-```sh
-oco config set OCO_MODEL=gpt-4o
-```
-
-or for as a cheaper option:
+You can switch to `gpt-6.1-terra`, which performs better, but costs more:
 
 ```sh
-oco config set OCO_MODEL=gpt-3.5-turbo
+oco config set OCO_MODEL=gpt-6.1-terra
 ```
 
 ### Model Management
@@ -319,7 +313,7 @@ If you are behind a proxy, you can set it in the config:
 oco config set OCO_PROXY=http://127.0.0.1:7890
 ```
 
-If `OCO_PROXY` is unset, OpenCommit will automatically use `HTTPS_PROXY` or `HTTP_PROXY` environment variables.
+If `OCO_PROXY` is unset, OpenCommit will automatically use `HTTPS_PROXY` or `HTTP_PROXY` environment variables, except for the hosts in `NO_PROXY`.
 
 To explicitly disable proxy use for OpenCommit, even when those environment variables are set:
 
@@ -370,7 +364,7 @@ Replace `<module>` with either `conventional-commit` or `@commitlint`.
 
 #### Example:
 
-To switch to using the `'@commitlint` prompt module, run:
+To switch to using the `@commitlint` prompt module, run:
 
 ```sh
 oco config set OCO_PROMPT_MODULE=@commitlint
@@ -384,7 +378,7 @@ oco config set OCO_PROMPT_MODULE=conventional-commit
 
 #### Integrating with `@commitlint`
 
-The integration between `@commitlint` and OpenCommit is done automatically the first time OpenCommit is run with `OCO_PROMPT_MODULE` set to `@commitlint`. However, if you need to force set or reset the configuration for `@commitlint`, you can run the following command:
+The integration between `@commitlint` and OpenCommit is done automatically the first time OpenCommit is run with `OCO_PROMPT_MODULE` set to `@commitlint`. OpenCommit does not detect later changes. After you change the `@commitlint` configuration or `OCO_LANGUAGE`, generate the configuration again:
 
 ```sh
 oco commitlint force
@@ -398,9 +392,7 @@ oco commitlint get
 
 This allows you to ensure that the configuration is set up as desired.
 
-Additionally, the integration creates a file named `.opencommit-commitlint` which contains the prompts used for the local `@commitlint` configuration. You can modify this file to fine-tune the example commit message generated by OpenAI. This gives you the flexibility to make adjustments based on your preferences or project guidelines.
-
-OpenCommit generates a file named `.opencommit-commitlint` in your project directory which contains the prompts used for the local `@commitlint` configuration. You can modify this file to fine-tune the example commit message generated by OpenAI. If the local `@commitlint` configuration changes, this file will be updated the next time OpenCommit is run.
+OpenCommit saves the generated configuration in the `.opencommit-commitlint` file in the root of your repository. The file contains the prompts for your `@commitlint` rules and an example commit message. You can edit the file to match your project guidelines. `oco commitlint force` overwrites your edits.
 
 This offers you greater control over the generated commit messages, allowing for customization that aligns with your project's conventions.
 
@@ -421,7 +413,7 @@ git commit -m "${generatedMessage}" --no-verify
 To include a message in the generated message, you can utilize the template function, for instance:
 
 ```sh
-oco '#205: $msg’
+oco '#205: $msg'
 ```
 
 > opencommit examines placeholders in the parameters, allowing you to append additional information before and after the placeholders, such as the relevant Issue or Pull Request. Similarly, you have the option to customize the OCO_MESSAGE_TEMPLATE_PLACEHOLDER configuration item, for example, simplifying it to $m!"
@@ -447,7 +439,7 @@ This line is responsible for replacing the placeholder in the `messageTemplate` 
 
 #### Usage
 
-For instance, using the command `oco '$msg #205’`, users can leverage this feature. The provided code represents the backend mechanics of such commands, ensuring that the placeholder is replaced with the appropriate commit message.
+For instance, using the command `oco '$msg #205'`, users can leverage this feature. The provided code represents the backend mechanics of such commands, ensuring that the placeholder is replaced with the appropriate commit message.
 
 #### Committing with the Message
 
@@ -618,7 +610,7 @@ const message = await generateCommitMessage(diff, {
   config: {
     OCO_AI_PROVIDER: 'openai',
     OCO_API_KEY: process.env.OPENAI_API_KEY,
-    OCO_MODEL: 'gpt-4o-mini',
+    OCO_MODEL: 'gpt-6-luna',
     OCO_EMOJI: true
   },
   context: 'Optional context for the model, like oco --context',
@@ -626,16 +618,12 @@ const message = await generateCommitMessage(diff, {
 });
 ```
 
-The `config` keys are the same as the [configuration](#configuration) keys of the CLI. Keys that you omit get the CLI default values. The library does not read `~/.opencommit`, `.env` or `OCO_*` environment variables, and it does not prompt or commit. The library always uses the `conventional-commit` prompt module. Errors from the provider are thrown to the caller.
+The `config` keys are the [configuration](#configuration) keys of the CLI that set the provider, the model and the message format. Keys that you omit get the CLI default values. The library does not read `~/.opencommit`, `.env` or `OCO_*` environment variables, and it does not prompt or commit. The library always uses the `conventional-commit` prompt module. Errors from the provider are thrown to the caller.
 
-[`OCO_PROXY`](#use-with-proxy) applies only to the requests to the AI provider. The library does not change the global proxy settings of your process. The library throws an error if you set `OCO_PROXY` with the `gemini` or `azure` provider.
+[`OCO_PROXY`](#use-with-proxy) applies only to the requests to the AI provider. The library does not change the global proxy settings of your process. The library throws an error if you set `OCO_PROXY` with the `gemini` provider.
 
 ## Payments
 
-You pay for your requests to OpenAI API on your own.
+You pay your AI provider for your requests.
 
 OpenCommit stores your key locally.
-
-OpenCommit by default uses 3.5-turbo model, it should not exceed $0.10 per casual working day.
-
-You may switch to gpt-4, it's better, but more expensive.

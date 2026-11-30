@@ -10,7 +10,7 @@ import { commitlintConfigCommand } from './commands/commitlint';
 import { configCommand, getConfig } from './commands/config';
 import { hookCommand, isHookCalled } from './commands/githook.js';
 import { prepareCommitMessageHook } from './commands/prepare-commit-msg-hook';
-import { resolveProxy, setupProxy } from './utils/proxy';
+import { setupProxy } from './utils/proxy';
 import {
   setupCommand,
   isFirstRun,
@@ -20,12 +20,15 @@ import {
 import { modelsCommand } from './commands/models';
 import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
 import { getGitErrorOutput } from './utils/git';
-import { getProviderConfigRequirement } from './utils/provider';
+import {
+  getProviderConfigRequirement,
+  getRemovedProviderMessage
+} from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
 import { hideGitValues, stripOcoFlags } from './utils/stripOcoFlags';
 
 const config = getConfig();
-setupProxy(resolveProxy(config.OCO_PROXY));
+setupProxy(config.OCO_PROXY);
 
 const rawArgv = process.argv.slice(2);
 const extraArgs = stripOcoFlags(rawArgv);
@@ -75,6 +78,16 @@ cli(
     if (await isHookCalled()) {
       await prepareCommitMessageHook();
       return;
+    }
+
+    // Migrations replace a removed provider only in the global config. Without
+    // it, getConfig returns the provider of the shell or repository .env file.
+    const removedProviderMessage = getRemovedProviderMessage(
+      getConfig({ globalPath: '' }).OCO_AI_PROVIDER
+    );
+    if (removedProviderMessage) {
+      outro(`${chalk.red('✖')} ${removedProviderMessage}`);
+      process.exit(1);
     }
 
     await runMigrations();

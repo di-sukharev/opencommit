@@ -4,6 +4,7 @@ import { normalizeEngineError } from '../utils/engineErrorHandler';
 import { ApiKeyMissingError } from '../utils/errors';
 import { GenerateCommitMessageErrorEnum } from '../utils/generateCommitMessageErrors';
 import { createProxyFetch } from '../utils/proxy';
+import { canDisableReasoning, isReasoningModel } from '../utils/reasoningModel';
 import { removeContentTags } from '../utils/removeContentTags';
 import { tokenCount } from '../utils/tokenCount';
 import { AiEngine, AiEngineConfig } from './Engine';
@@ -62,24 +63,17 @@ export class OpenAiEngine implements AiEngine {
   public generateCommitMessage = async (
     messages: Array<OpenAI.Chat.Completions.ChatCompletionMessageParam>
   ): Promise<string | null> => {
-    const isReasoningModel =
-      typeof this.config.isReasoning === 'boolean'
-        ? this.config.isReasoning
-        : /^(o[1-9]|gpt-5)/.test(this.config.model);
+    const isReasoning = isReasoningModel(
+      this.config.model,
+      this.config.isReasoning
+    );
 
     const reasoningTokens = this.config.tokensMaxReasoning || 1000;
 
     const params = {
       model: this.config.model,
       messages,
-      ...(isReasoningModel
-        ? { max_completion_tokens: reasoningTokens }
-        : {
-            max_tokens: this.config.maxTokensOutput,
-            ...(this.useSamplingParameters
-              ? { temperature: 0, top_p: 0.1 }
-              : {})
-          })
+      ...this.getOutputParams(isReasoning, reasoningTokens)
     };
 
     try {
@@ -89,7 +83,7 @@ export class OpenAiEngine implements AiEngine {
 
       const maxInputLimit = this.config.maxTokensInput;
 
-      const maxOutPutLimit = isReasoningModel
+      const maxOutPutLimit = isReasoning
         ? reasoningTokens
         : this.config.maxTokensOutput;
 
@@ -107,4 +101,21 @@ export class OpenAiEngine implements AiEngine {
       throw normalizeEngineError(error, this.providerName, this.config.model);
     }
   };
+
+  private getOutputParams(isReasoning: boolean, reasoningTokens: number) {
+    if (isReasoning) return { max_completion_tokens: reasoningTokens };
+
+    const { model, maxTokensOutput } = this.config;
+    if (canDisableReasoning(model)) {
+      return {
+        max_completion_tokens: maxTokensOutput,
+        reasoning_effort: 'none'
+      };
+    }
+
+    return {
+      max_tokens: maxTokensOutput,
+      ...(this.useSamplingParameters ? { temperature: 0, top_p: 0.1 } : {})
+    };
+  }
 }

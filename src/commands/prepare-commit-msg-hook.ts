@@ -11,7 +11,10 @@ import {
   getGitErrorOutput,
   getStagedFiles
 } from '../utils/git';
-import { getProviderConfigRequirement } from '../utils/provider';
+import {
+  getProviderConfigRequirement,
+  getRemovedProviderMessage
+} from '../utils/provider';
 import { addTicketReference } from '../utils/ticketReference';
 import { getConfig, OCO_AI_PROVIDER_ENUM } from './config';
 
@@ -58,7 +61,8 @@ export const prepareCommitMessageHook = async () => {
       !config.OCO_API_KEY
     ) {
       outro(
-        `No OCO_API_KEY is set. Add it to the repository .env file or configure ${provider} globally with oco config set OCO_AI_PROVIDER=${provider} OCO_API_KEY=<value>.`
+        getRemovedProviderMessage(provider) ??
+          `No OCO_API_KEY is set. Add it to the repository .env file or configure ${provider} globally with oco config set OCO_AI_PROVIDER=${provider} OCO_API_KEY=<value>.`
       );
       return;
     }

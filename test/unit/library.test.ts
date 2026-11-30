@@ -1,6 +1,7 @@
+import { jest } from '@jest/globals';
 import { createServer, IncomingMessage, Server } from 'http';
 import { AddressInfo, connect } from 'net';
-import { MODEL_LIST } from '../../src/commands/config';
+import { DEFAULT_CONFIG, MODEL_LIST } from '../../src/commands/config';
 import { generateCommitMessage } from '../../src/index';
 import { GenerateCommitMessageErrorEnum } from '../../src/utils/generateCommitMessageErrors';
 
@@ -159,6 +160,7 @@ const readBody = async (request: IncomingMessage): Promise<string> => {
 describe('generateCommitMessage', () => {
   const originalEnv = { ...process.env };
   const requests: ChatRequest[] = [];
+  let connections = 0;
   let server: Server;
   let apiUrl: string;
   let apiHost: string;
@@ -175,6 +177,7 @@ describe('generateCommitMessage', () => {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(body));
     });
+    server.on('connection', () => connections++);
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', resolve)
     );
@@ -191,6 +194,7 @@ describe('generateCommitMessage', () => {
 
   beforeEach(() => {
     requests.length = 0;
+    connections = 0;
     proxy.targets.length = 0;
     respond = () => completion('fix(server): rename port');
   });
@@ -254,6 +258,20 @@ describe('generateCommitMessage', () => {
     expect(authorization).toBe('Bearer library-key');
     expect(body.model).toBe(MODEL_LIST.openai[0]);
     expect(body.messages[0].content).not.toContain('GitMoji');
+  });
+
+  it('treats an undefined option as omitted', async () => {
+    const config = { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl };
+    const undefinedOptions = Object.fromEntries(
+      Object.keys(DEFAULT_CONFIG).map((key) => [key, undefined])
+    );
+
+    await generateCommitMessage(DIFF, { config });
+    await generateCommitMessage(DIFF, {
+      config: { ...undefinedOptions, ...config }
+    });
+
+    expect(requests[1].body).toEqual(requests[0].body);
   });
 
   it('uses the conventional commit prompt module', async () => {
@@ -421,41 +439,160 @@ describe('generateCommitMessage', () => {
     expect(requests.length).toBeGreaterThan(1);
   });
 
-  it.each(Object.entries(PROVIDER_RESPONSES))(
-    'sends %s requests through OCO_PROXY',
-    async (provider, response) => {
-      respond = () => response;
-
-      const message = await generateCommitMessage(DIFF, {
-        config: {
-          OCO_AI_PROVIDER: provider,
-          OCO_API_KEY: 'library-key',
-          OCO_API_URL: apiUrl,
-          OCO_PROXY: proxy.url
-        }
-      });
-
-      expect(message).toBe(PROXIED_MESSAGE);
-      expect(proxy.targets).toEqual([apiHost]);
-      expect(requests).toHaveLength(1);
+  it.each([
+    { name: 'the API key', config: {}, authorization: 'Bearer library-key' },
+    {
+      name: 'no key when none is set',
+      config: { OCO_API_KEY: undefined },
+      authorization: undefined
+    },
+    {
+      name: 'a custom authorization header instead of the key',
+      config: { OCO_API_CUSTOM_HEADERS: '{"authorization":"Basic custom"}' },
+      authorization: 'Basic custom'
     }
-  );
-
-  it('does not use HTTP_PROXY when OCO_PROXY is null', async () => {
-    process.env.HTTP_PROXY = proxy.url;
+  ])('sends Ollama $name', async ({ config, authorization }) => {
     respond = () => PROVIDER_RESPONSES.ollama;
 
     await generateCommitMessage(DIFF, {
       config: {
         OCO_AI_PROVIDER: 'ollama',
+        OCO_API_KEY: 'library-key',
         OCO_API_URL: apiUrl,
-        OCO_PROXY: null
+        ...config
       }
     });
 
-    expect(proxy.targets).toEqual([]);
-    expect(requests).toHaveLength(1);
+    expect(requests[0].authorization).toBe(authorization);
   });
+
+  describe.each([
+    {
+      route: 'through OCO_PROXY despite NO_PROXY',
+      configure: () => {
+        process.env.NO_PROXY = '127.0.0.1';
+        return { OCO_PROXY: proxy.url };
+      },
+      usesProxy: true
+    },
+    {
+      route: 'through HTTPS_PROXY',
+      configure: () => {
+        process.env.HTTPS_PROXY = proxy.url;
+      },
+      usesProxy: true
+    },
+    ...['NO_PROXY', 'no_proxy'].map((variable) => ({
+      route: `directly to a host in ${variable}`,
+      configure: () => {
+        process.env.HTTPS_PROXY = proxy.url;
+        process.env[variable] = 'other.example, 127.0.0.1';
+      },
+      usesProxy: false
+    })),
+    {
+      route: 'directly with HTTPS_PROXY and an OCO_PROXY of null',
+      configure: () => {
+        process.env.HTTPS_PROXY = proxy.url;
+        return { OCO_PROXY: null };
+      },
+      usesProxy: false
+    },
+    ...[
+      'socks5://127.0.0.1:9',
+      '127.0.0.1:9',
+      'http://user:100%@127.0.0.1:9'
+    ].map((url) => ({
+      route: `directly with the unsupported HTTPS_PROXY ${url}`,
+      configure: () => {
+        process.env.HTTPS_PROXY = url;
+      },
+      usesProxy: false
+    }))
+  ])('sends requests $route', ({ configure, usesProxy }) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    afterAll(() => {
+      warn.mockRestore();
+    });
+
+    it.each(Object.entries(PROVIDER_RESPONSES))(
+      'for %s',
+      async (provider, response) => {
+        respond = () => response;
+
+        const message = await generateCommitMessage(DIFF, {
+          config: {
+            OCO_AI_PROVIDER: provider,
+            OCO_API_KEY: 'library-key',
+            OCO_API_URL: apiUrl,
+            ...configure()
+          }
+        });
+
+        expect(message).toBe(PROXIED_MESSAGE);
+        expect(proxy.targets).toEqual(usesProxy ? [apiHost] : []);
+        expect(requests).toHaveLength(1);
+      }
+    );
+
+    // The Azure SDK accepts only HTTPS URLs, and the API double has no
+    // certificate. The TLS handshake fails, but the connection shows the route.
+    it('for azure', async () => {
+      await expect(
+        generateCommitMessage(DIFF, {
+          config: {
+            OCO_AI_PROVIDER: 'azure',
+            OCO_API_KEY: 'library-key',
+            OCO_API_URL: `https://${apiHost}`,
+            ...configure()
+          }
+        })
+      ).rejects.toThrow('wrong version number');
+
+      expect(proxy.targets).toEqual(usesProxy ? [apiHost] : []);
+      expect(connections).toBe(1);
+    });
+  });
+
+  it('warns once about an unsupported HTTPS_PROXY', async () => {
+    jest.resetModules();
+    const library = await import('../../src/index');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.HTTPS_PROXY = 'socks5://user:test-proxy-password@127.0.0.1:9';
+
+    try {
+      for (let call = 0; call < 2; call++) {
+        await library.generateCommitMessage(DIFF, {
+          config: { OCO_API_KEY: 'library-key', OCO_API_URL: apiUrl }
+        });
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('HTTPS_PROXY');
+      expect(warn.mock.calls[0][0]).not.toContain('test-proxy-password');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(['openai', 'mistral', 'anthropic', 'ollama', 'azure'])(
+    'rejects an unsupported OCO_PROXY for %s',
+    async (provider) => {
+      const error = await generateCommitMessage(DIFF, {
+        config: {
+          OCO_AI_PROVIDER: provider,
+          OCO_API_KEY: 'library-key',
+          OCO_API_URL: apiUrl,
+          OCO_PROXY: 'socks5://user:test-proxy-password@127.0.0.1:9'
+        }
+      }).catch((error: Error) => error.message);
+
+      expect(error).toContain('OCO_PROXY');
+      expect(error).not.toContain('test-proxy-password');
+      expect(connections).toBe(0);
+    }
+  );
 
   it.each([
     ['an empty diff', ' \n', {}, 'The diff is empty.'],
@@ -471,16 +608,16 @@ describe('generateCommitMessage', () => {
       { OCO_LANGUAGE: 'Klingon' },
       'OCO_LANGUAGE "Klingon" is not supported.'
     ],
-    ...['gemini', 'azure'].map((provider) => [
-      `OCO_PROXY with the ${provider} provider`,
+    [
+      'OCO_PROXY with the gemini provider',
       DIFF,
       {
-        OCO_AI_PROVIDER: provider,
+        OCO_AI_PROVIDER: 'gemini',
         OCO_API_URL: CLOSED_URL,
         OCO_PROXY: CLOSED_URL
       },
-      `OCO_PROXY is not supported with OCO_AI_PROVIDER "${provider}".`
-    ])
+      'OCO_PROXY is not supported with OCO_AI_PROVIDER "gemini".'
+    ]
   ])('rejects %s', async (_, diff, config, error) => {
     await expect(generateCommitMessage(diff, { config })).rejects.toThrow(
       error
