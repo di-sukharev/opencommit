@@ -1,4 +1,4 @@
-import { stripOcoFlags } from 'utils/stripOcoFlags';
+import { hideGitValues, stripOcoFlags } from 'utils/stripOcoFlags';
 
 describe('stripOcoFlags', () => {
   it.each([
@@ -83,5 +83,69 @@ describe('stripOcoFlags', () => {
     stripOcoFlags(argv);
 
     expect(argv).toEqual(['--yes', '--context', 'incident', '--amend']);
+  });
+
+  it.each([
+    { argv: ['-ny'], expected: ['-n'] },
+    { argv: ['-yn', '--amend'], expected: ['-n', '--amend'] },
+    { argv: ['-ayv'], expected: ['-av'] },
+    { argv: ['-yy'], expected: [] },
+    { argv: ['-ny=false', 'tail'], expected: ['-n', 'tail'] },
+    { argv: ['-nyc', 'incident', 'tail'], expected: ['-n', 'tail'] },
+    { argv: ['-nc=incident', 'tail'], expected: ['-n', 'tail'] }
+  ])(
+    'removes OpenCommit flags from the group in $argv',
+    ({ argv, expected }) => {
+      expect(stripOcoFlags(argv)).toEqual(expected);
+    }
+  );
+
+  it.each([
+    { argv: ['-nymtypo fix'], expected: ['-nmtypo fix'] },
+    { argv: ['-ym', 'typo'], expected: ['-m', 'typo'] },
+    { argv: ['-ymc'], expected: ['-mc'] }
+  ])('keeps the value of the git option in $argv', ({ argv, expected }) => {
+    expect(stripOcoFlags(argv)).toEqual(expected);
+  });
+
+  it.each(
+    [
+      ['-Skey-y'],
+      ['-mtypo'],
+      ['-amy'],
+      ['-uno'],
+      ['-Fnotes/yc.txt'],
+      ['-tcopy.txt'],
+      ['-Cmy-branch'],
+      ['-cmy-branch'],
+      ['-m', '-y'],
+      ['-am', '-ny'],
+      ['-F', '-c', 'tail'],
+      ['--', '-ny']
+    ].map((argv) => ({ argv }))
+  )('forwards $argv unchanged', ({ argv }) => {
+    expect(stripOcoFlags(argv)).toEqual(argv);
+  });
+});
+
+describe('hideGitValues', () => {
+  it.each([
+    { argv: ['-Skey', '-mtypo', '-uno', 'tail'], expected: ['tail'] },
+    { argv: ['-nymtypo', '--amend'], expected: ['-ny', '--amend'] },
+    { argv: ['-am', '-y', '-n'], expected: ['-a', '-n'] },
+    { argv: ['-cmy-branch', 'tail'], expected: ['tail'] }
+  ])('hides the git values in $argv', ({ argv, expected }) => {
+    expect(hideGitValues(argv)).toEqual(expected);
+  });
+
+  it.each(
+    [
+      ['-ny', '-nyc', 'incident', '-c=must', '--context', 'commit'],
+      ['models', '-rp', 'openai'],
+      ['config', 'set', 'OCO_MODEL=my-model'],
+      ['-h', '--help', '--version']
+    ].map((argv) => ({ argv }))
+  )('keeps $argv', ({ argv }) => {
+    expect(hideGitValues(argv)).toEqual(argv);
   });
 });

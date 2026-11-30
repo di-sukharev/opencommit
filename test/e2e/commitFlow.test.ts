@@ -756,3 +756,27 @@ describe('the prepare-commit-msg hook', () => {
     expect(server.requestBodies).toHaveLength(0);
   });
 });
+
+describe('grouped short flags', () => {
+  it('applies the flags of OpenCommit and git', async () => {
+    const { gitDir, env } = await prepare();
+    await stageGreeting(gitDir);
+    writeGitHook(gitDir, 'pre-commit', 'exit 1');
+
+    const oco = await runCli(['-ny', NO_TTY], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(0);
+    await assertHeadCommit(gitDir, MESSAGE);
+  });
+
+  it('does not read the value of a git option as flags', async () => {
+    const { gitDir, env } = await prepare();
+    await stageGreeting(gitDir);
+
+    const oco = await runCli(['-mtypo'], { cwd: gitDir, env });
+    await confirmMessage(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(await getHeadCommitMessage(gitDir)).toBe(`${MESSAGE}\n\ntypo`);
+  });
+});

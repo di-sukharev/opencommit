@@ -22,7 +22,7 @@ import { checkIsLatestVersion } from './utils/checkIsLatestVersion';
 import { getGitErrorOutput } from './utils/git';
 import { getProviderConfigRequirement } from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
-import { stripOcoFlags } from './utils/stripOcoFlags';
+import { hideGitValues, stripOcoFlags } from './utils/stripOcoFlags';
 
 const config = getConfig();
 setupProxy(resolveProxy(config.OCO_PROXY));
@@ -109,5 +109,5 @@ cli(
       process.exit(1);
     }
   },
-  rawArgv
+  hideGitValues(rawArgv)
 );

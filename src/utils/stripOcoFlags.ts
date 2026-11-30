@@ -1,40 +1,80 @@
-interface OcoFlagSpec {
-  names: readonly string[];
-  consumesNextToken: boolean;
-}
+const OCO_LONG_FLAGS = ['--context', '--yes', '--fgm'];
 
-const OCO_FLAG_SPECS: readonly OcoFlagSpec[] = [
-  {
-    names: ['-c', '--context'],
-    consumesNextToken: true
-  },
-  {
-    names: ['-y', '--yes', '--fgm'],
-    consumesNextToken: false
-  }
-];
+// A group of short flags, such as `-ny`. These options of `git commit` take
+// the rest of the group as their value, as in `-nmfix`. `-c` is the context
+// flag of OpenCommit, but `-cHEAD` is the git option.
+const SHORT_FLAGS =
+  /^-(?=[A-Za-z])([A-Za-z]*?)(?:(=.*)|((?:[CFSmtu]|c(?=[A-Za-z])).*))?$/s;
 
+const parseShortFlags = (argument: string) => {
+  const match = SHORT_FLAGS.exec(argument);
+  if (!match) return undefined;
+
+  const [, flags, value = '', gitOption = ''] = match;
+  return {
+    flags,
+    value,
+    gitOption,
+    // Without a value in the group, these options take the next argument.
+    gitOptionTakesNext: /^[CFmt]$/.test(gitOption)
+  };
+};
+
+/** Returns the arguments for `git commit`, without the OpenCommit flags. */
 export function stripOcoFlags(argv: readonly string[]): string[] {
   const forwardedArgs: string[] = [];
+  let hasSeparator = false;
 
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
-    const exactFlag = OCO_FLAG_SPECS.find((spec) =>
-      spec.names.includes(argument)
-    );
+    hasSeparator ||= argument === '--';
 
-    if (exactFlag) {
-      if (exactFlag.consumesNextToken) index++;
+    const [name] = argument.split('=', 1);
+    if (['-c', '-y', ...OCO_LONG_FLAGS].includes(name)) {
+      if (argument === '-c' || argument === '--context') index++;
       continue;
     }
 
-    const isEqualsForm = OCO_FLAG_SPECS.some((spec) =>
-      spec.names.some((name) => argument.startsWith(`${name}=`))
-    );
-    if (isEqualsForm) continue;
+    const group = hasSeparator ? undefined : parseShortFlags(argument);
+    if (!group) {
+      forwardedArgs.push(argument);
+      continue;
+    }
 
-    forwardedArgs.push(argument);
+    const { flags, value, gitOption, gitOptionTakesNext } = group;
+    const gitFlags = flags.replace(/[cy]/g, '');
+    const gitValue = /[cy]$/.test(flags) ? '' : value;
+    if (gitFlags || gitOption) {
+      forwardedArgs.push(`-${gitFlags}${gitValue}${gitOption}`);
+    }
+
+    if (flags.endsWith('c') && !value) index++;
+    if (gitOptionTakesNext && index + 1 < argv.length) {
+      forwardedArgs.push(argv[++index]);
+    }
   }
 
   return forwardedArgs;
+}
+
+/**
+ * Removes the short git options that take a value, and their values. Without
+ * this, the CLI parser reads the `y` in `-Skey` as `--yes`.
+ */
+export function hideGitValues(argv: readonly string[]): string[] {
+  const visibleArgs: string[] = [];
+
+  for (let index = 0; index < argv.length; index++) {
+    const group = parseShortFlags(argv[index]);
+
+    if (!group?.gitOption) {
+      visibleArgs.push(argv[index]);
+      continue;
+    }
+
+    if (group.flags) visibleArgs.push(`-${group.flags}`);
+    if (group.gitOptionTakesNext) index++;
+  }
+
+  return visibleArgs;
 }
