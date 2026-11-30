@@ -462,7 +462,10 @@ describe('a missing model', () => {
         }
       });
       await oco.findByText('Select an alternative model:');
-      oco.userEvent.keyboard('[Enter]');
+      // The last option asks for a custom model.
+      oco.userEvent.keyboard('[ArrowUp][Enter]');
+      await oco.findByText('Enter model name:');
+      oco.userEvent.keyboard('replacement-model[Enter]');
       await oco.findByText('Save as default model?');
       oco.userEvent.keyboard('[ArrowDown][Enter]');
       await confirmMessage(oco);
@@ -471,8 +474,8 @@ describe('a missing model', () => {
       await assertHeadCommit(gitDir, MESSAGE);
       expect(server.requestBodies.map(({ model }) => model)).toEqual([
         'missing-model',
-        'gpt-4o-mini',
-        'gpt-4o-mini'
+        'replacement-model',
+        'replacement-model'
       ]);
       expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
     }
