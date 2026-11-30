@@ -548,7 +548,7 @@ describe('generateCommitMessage', () => {
             ...configure()
           }
         })
-      ).rejects.toThrow('wrong version number');
+      ).rejects.toThrow('EPROTO');
 
       expect(proxy.targets).toEqual(usesProxy ? [apiHost] : []);
       expect(connections).toBe(1);
