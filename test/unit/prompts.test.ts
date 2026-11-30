@@ -1,18 +1,25 @@
 import { jest } from '@jest/globals';
-import { dirname } from 'path';
+import { execFileSync } from 'child_process';
+import { mkdirSync } from 'fs';
+import { dirname, join } from 'path';
 import englishConsistency from '../../src/i18n/en.json' with { type: 'json' };
+import germanConsistency from '../../src/i18n/de.json' with { type: 'json' };
 import { prepareFile } from './utils';
 
 type PromptOptions = {
+  context?: string;
   description: boolean;
   emoji: boolean;
   fullGitMojiSpec?: boolean;
   fullGitMojiSpecSetting?: boolean;
+  language?: string;
   omitScope?: boolean;
   positionBeforeDescription: boolean;
   promptModule?: 'conventional-commit' | '@commitlint';
+  subdirectory?: string;
 };
 
+const originalCwd = process.cwd();
 const originalEnv = { ...process.env };
 
 const resetEnv = () => {
@@ -23,13 +30,16 @@ const resetEnv = () => {
 };
 
 const loadPrompt = async ({
+  context = '',
   description,
   emoji,
   fullGitMojiSpec = false,
   fullGitMojiSpecSetting = false,
+  language = 'en',
   omitScope = false,
   positionBeforeDescription,
-  promptModule = 'conventional-commit'
+  promptModule = 'conventional-commit',
+  subdirectory = ''
 }: PromptOptions) => {
   resetEnv();
   const commitlintConfig =
@@ -45,21 +55,30 @@ const loadPrompt = async ({
       : undefined;
 
   Object.assign(process.env, {
+    OCO_AI_PROVIDER: 'test',
     OCO_DESCRIPTION: String(description),
     OCO_EMOJI: String(emoji),
     OCO_EMOJI_POSITION_BEFORE_DESCRIPTION: String(positionBeforeDescription),
     OCO_EMOJI_FULL_SPEC: String(fullGitMojiSpecSetting),
-    OCO_LANGUAGE: 'en',
+    OCO_LANGUAGE: language,
     OCO_OMIT_SCOPE: String(omitScope),
     OCO_ONE_LINE_COMMIT: 'false',
-    OCO_PROMPT_MODULE: promptModule,
-    ...(commitlintConfig ? { PWD: dirname(commitlintConfig.filePath) } : {})
+    OCO_PROMPT_MODULE: promptModule
   });
 
   try {
+    if (commitlintConfig) {
+      const repository = dirname(commitlintConfig.filePath);
+      const workingDirectory = join(repository, subdirectory);
+      execFileSync('git', ['init', '--quiet', repository]);
+      mkdirSync(workingDirectory, { recursive: true });
+      process.chdir(workingDirectory);
+      process.env.PWD = workingDirectory;
+    }
+
     jest.resetModules();
     const { getMainCommitPrompt } = await import('../../src/prompts');
-    const prompt = await getMainCommitPrompt(fullGitMojiSpec, '');
+    const prompt = await getMainCommitPrompt(fullGitMojiSpec, context);
 
     return {
       assistant: prompt[2].content as string,
@@ -67,6 +86,7 @@ const loadPrompt = async ({
       system: prompt[0].content as string
     };
   } finally {
+    process.chdir(originalCwd);
     await commitlintConfig?.cleanup();
   }
 };
@@ -199,6 +219,50 @@ it('applies the configured position to the commitlint prompt path', async () => 
     'fix(server.ts): 🐛 change port variable case'
   );
   expect(prompt.assistant).toContain('The port variable is now named');
+});
+
+describe('commitlint prompt', () => {
+  const commitlintOptions: PromptOptions = {
+    description: false,
+    emoji: false,
+    positionBeforeDescription: false,
+    promptModule: '@commitlint'
+  };
+
+  it('includes the context from the user', async () => {
+    const prompt = await loadPrompt({
+      ...commitlintOptions,
+      context: 'rename for the new API'
+    });
+
+    expect(prompt.system).toContain('rename for the new API');
+  });
+
+  it('uses the built-in example when the language has no generated one', async () => {
+    const prompt = await loadPrompt({ ...commitlintOptions, language: 'de' });
+
+    expect(prompt.assistant).toContain(germanConsistency.commitFix);
+  });
+
+  it('reads the generated file from the repository root in a subdirectory', async () => {
+    const prompt = await loadPrompt({
+      ...commitlintOptions,
+      subdirectory: 'packages/app'
+    });
+
+    expect(prompt.system).toContain('The type should be one of: fix, feat.');
+  });
+
+  it('describes the allowed scopes of the scope-enum rule', async () => {
+    const { inferPromptsFromCommitlintConfig } =
+      await import('../../src/modules/commitlint/prompts');
+
+    const [prompt] = inferPromptsFromCommitlintConfig({
+      rules: { 'scope-enum': [2, 'always', ['api', 'cli']] }
+    } as any);
+
+    expect(prompt).toMatch(/^The scope should always be one of/);
+  });
 });
 
 it('places GitMoji after an unscoped Conventional Commit type', async () => {

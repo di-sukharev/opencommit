@@ -1,7 +1,11 @@
 import fs from 'fs/promises';
+import { join } from 'path';
 
-import { COMMITLINT_LLM_CONFIG_PATH } from './constants';
+import { getGitDir } from '../../utils/git';
 import { CommitlintLLMConfig } from './types';
+
+export const getCommitlintLLMConfigPath = async (): Promise<string> =>
+  join(await getGitDir(), '.opencommit-commitlint');
 
 /**
  * Removes the "\n" only if occurring twice
@@ -27,9 +31,10 @@ export const getJSONBlock = (input: string): string => {
 };
 
 export const commitlintLLMConfigExists = async (): Promise<boolean> => {
+  const configPath = await getCommitlintLLMConfigPath();
   let exists;
   try {
-    await fs.access(COMMITLINT_LLM_CONFIG_PATH);
+    await fs.access(configPath);
     exists = true;
   } catch (e) {
     exists = false;
@@ -42,14 +47,14 @@ export const writeCommitlintLLMConfig = async (
   commitlintLLMConfig: CommitlintLLMConfig
 ): Promise<void> => {
   await fs.writeFile(
-    COMMITLINT_LLM_CONFIG_PATH,
+    await getCommitlintLLMConfigPath(),
     JSON.stringify(commitlintLLMConfig, null, 2)
   );
 };
 
 export const getCommitlintLLMConfig =
   async (): Promise<CommitlintLLMConfig> => {
-    const content = await fs.readFile(COMMITLINT_LLM_CONFIG_PATH);
+    const content = await fs.readFile(await getCommitlintLLMConfigPath());
     const commitLintLLMConfig = JSON.parse(
       content.toString()
     ) as CommitlintLLMConfig;

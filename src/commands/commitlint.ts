@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { command } from 'cleye';
 import { configureCommitlintIntegration } from '../modules/commitlint/config';
 import { getCommitlintLLMConfig } from '../modules/commitlint/utils';
+import { getConfig } from './config';
 import { COMMANDS } from './ENUMS';
 
 export enum CONFIG_MODES {
@@ -29,7 +30,7 @@ export const commitlintConfigCommand = command(
       }
 
       if (mode === CONFIG_MODES.force) {
-        await configureCommitlintIntegration(true);
+        await configureCommitlintIntegration(getConfig(), true);
         return;
       }
 
