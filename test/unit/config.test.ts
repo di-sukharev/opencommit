@@ -756,6 +756,46 @@ describe('config', () => {
       );
     });
 
+    it.each([
+      {
+        name: 'keeps the key of a removed provider with its replacement URL',
+        changes: {
+          OCO_AI_PROVIDER: 'openai',
+          OCO_API_URL: 'https://router.requesty.ai/v1'
+        },
+        apiKey: 'test-gateway-key'
+      },
+      {
+        name: 'drops the key of a removed provider without a URL',
+        changes: { OCO_AI_PROVIDER: 'openai' },
+        apiKey: undefined
+      },
+      {
+        name: 'drops the key of a removed provider for another provider',
+        changes: {
+          OCO_AI_PROVIDER: 'anthropic',
+          OCO_API_URL: 'https://anthropic.example'
+        },
+        apiKey: undefined
+      }
+    ])('$name', async ({ changes, apiKey }) => {
+      globalConfigFile = await generateConfig('.opencommit', {
+        OCO_AI_PROVIDER: 'requesty',
+        OCO_API_KEY: 'test-gateway-key',
+        OCO_API_URL: 'https://old-gateway.example/v1'
+      });
+
+      setConfig(Object.entries(changes), globalConfigFile.filePath);
+
+      expect(
+        getConfig({ globalPath: globalConfigFile.filePath })
+      ).toMatchObject({
+        OCO_API_URL: undefined,
+        ...changes,
+        OCO_API_KEY: apiKey
+      });
+    });
+
     it('should set new config values', async () => {
       globalConfigFile = await generateConfig('.opencommit', {});
       await setConfig(
