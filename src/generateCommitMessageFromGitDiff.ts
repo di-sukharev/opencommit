@@ -55,7 +55,6 @@ const generateCommitMessageChatCompletionPrompt = async (
 };
 
 async function handleModelNotFoundError(
-  error: Error,
   provider: string,
   currentModel: string
 ): Promise<string | null> {
@@ -234,17 +233,14 @@ export const generateCommitMessageWithConfig = async (
 export const generateCommitMessageByDiff = async (
   diff: string,
   fullGitMojiSpec: boolean = false,
-  context: string = '',
-  retryWithModel?: string
+  context: string = ''
 ): Promise<string> => {
-  const currentConfig = getConfig();
-  const provider = currentConfig.OCO_AI_PROVIDER || 'openai';
-  const currentModel = retryWithModel || currentConfig.OCO_MODEL;
+  const config = getConfig();
 
   try {
     return await generateCommitMessageWithConfig(
       diff,
-      { ...currentConfig, OCO_MODEL: currentModel },
+      config,
       fullGitMojiSpec,
       context
     );
@@ -252,26 +248,17 @@ export const generateCommitMessageByDiff = async (
     // Handle model-not-found errors with interactive recovery
     if (isModelNotFoundError(error)) {
       const newModel = await handleModelNotFoundError(
-        error as Error,
-        provider,
-        currentModel
+        config.OCO_AI_PROVIDER || 'openai',
+        config.OCO_MODEL
       );
 
       if (newModel) {
         console.log(chalk.cyan(`Retrying with ${newModel}...\n`));
-        // Retry with the new model by updating config temporarily
-        const existingConfig = getGlobalConfig();
-        setGlobalConfig({
-          ...existingConfig,
-          OCO_MODEL: newModel
-        } as any);
+        // The environment has the highest priority in getConfig(), so all
+        // code in this run uses the new model. The saved config stays as is.
+        process.env.OCO_MODEL = newModel;
 
-        return generateCommitMessageByDiff(
-          diff,
-          fullGitMojiSpec,
-          context,
-          newModel
-        );
+        return generateCommitMessageByDiff(diff, fullGitMojiSpec, context);
       }
     }
 

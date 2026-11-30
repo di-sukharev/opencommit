@@ -14,7 +14,9 @@ import {
   runGit,
   seedMigrations,
   startMockOpenAiServer,
-  waitForExit
+  waitForExit,
+  writeGlobalConfig,
+  writeRepoFile
 } from './utils';
 
 type MockResponse = Parameters<typeof startMockOpenAiServer>[0];
@@ -272,4 +274,78 @@ describe('errors', () => {
     expect(oco.getStdallStr()).not.toMatch(/credits/i);
     expect(server.requestBodies).toHaveLength(0);
   });
+});
+
+describe('a missing model', () => {
+  it.each(['the environment', 'the global config'])(
+    'retries with a model for one run when %s has the missing model',
+    async (source) => {
+      const consistency = JSON.stringify({
+        commitFix: 'fix: correct the port',
+        commitFeat: 'feat: add the port',
+        commitDescription: 'Use the port from the environment'
+      });
+      const { gitDir, tempDir, server, env } = await prepare({
+        response: ({ body, requestIndex }) =>
+          body?.model === 'missing-model'
+            ? {
+                status: 404,
+                body: { error: { message: 'The model does not exist' } }
+              }
+            : {
+                body: {
+                  choices: [
+                    {
+                      message: {
+                        content: requestIndex === 1 ? consistency : MESSAGE
+                      }
+                    }
+                  ]
+                }
+              }
+      });
+      await stageGreeting(gitDir);
+      writeRepoFile(
+        gitDir,
+        'node_modules/@commitlint/load/package.json',
+        '{"main":"index.js"}'
+      );
+      writeRepoFile(
+        gitDir,
+        'node_modules/@commitlint/load/index.js',
+        'exports.default = async () => ({ rules: {} });\n'
+      );
+      const { OCO_MODEL: _, ...envWithoutModel } = env;
+      const configPath = writeGlobalConfig(tempDir, [
+        'OCO_AI_PROVIDER=openai',
+        `OCO_MODEL=${source === 'the environment' ? 'gpt-4o' : 'missing-model'}`
+      ]);
+      seedMigrations(tempDir);
+      const savedConfig = readFileSync(configPath, 'utf8');
+
+      const oco = await runCli([], {
+        cwd: gitDir,
+        env: {
+          ...envWithoutModel,
+          ...(source === 'the environment' && { OCO_MODEL: 'missing-model' }),
+          // This module reads the config again before its own request.
+          OCO_PROMPT_MODULE: '@commitlint'
+        }
+      });
+      await oco.findByText('Select an alternative model:');
+      oco.userEvent.keyboard('[Enter]');
+      await oco.findByText('Save as default model?');
+      oco.userEvent.keyboard('[ArrowDown][Enter]');
+      await confirmMessage(oco);
+
+      expect(await waitForExit(oco)).toBe(0);
+      await assertHeadCommit(gitDir, MESSAGE);
+      expect(server.requestBodies.map(({ model }) => model)).toEqual([
+        'missing-model',
+        'gpt-4o-mini',
+        'gpt-4o-mini'
+      ]);
+      expect(readFileSync(configPath, 'utf8')).toBe(savedConfig);
+    }
+  );
 });
