@@ -1,0 +1,169 @@
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { resolve } from 'path';
+import 'cli-testing-library/extend-expect';
+import {
+  assertGitStatus,
+  assertHeadCommit,
+  getCurrentBranchName,
+  getHeadCommitMessage,
+  getMockOpenAiEnv,
+  prepareEnvironment,
+  prepareRepo,
+  remoteBranchExists,
+  runCli,
+  runGit,
+  seedMigrations,
+  startMockOpenAiServer,
+  waitForExit
+} from './utils';
+
+type MockResponse = Parameters<typeof startMockOpenAiServer>[0];
+
+// The test process runs the CLI through a shell. Without a terminal and
+// without input, a prompt cannot get an answer.
+const NO_TTY = '< /dev/null';
+
+const MESSAGE = 'feat(cli): add a greeting';
+
+const cleanups: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const prepare = async ({
+  response = MESSAGE,
+  remotes = 0
+}: { response?: MockResponse; remotes?: 0 | 1 | 2 } = {}) => {
+  const environment = await prepareEnvironment({ remotes });
+  cleanups.push(environment.cleanup);
+  const server = await startMockOpenAiServer(response);
+  cleanups.push(server.cleanup);
+
+  return {
+    ...environment,
+    server,
+    env: getMockOpenAiEnv(server.baseUrl, { HOME: environment.tempDir })
+  };
+};
+
+const stageGreeting = (gitDir: string) =>
+  prepareRepo(gitDir, { 'index.ts': 'console.log("Hi");\n' }, { stage: true });
+
+const writeHook = (hooksDir: string, name: string, script: string) => {
+  const hookPath = resolve(hooksDir, name);
+  writeFileSync(hookPath, `#!/bin/sh\n${script}\n`);
+  chmodSync(hookPath, 0o755);
+};
+
+const writeGitHook = (gitDir: string, name: string, script: string) =>
+  writeHook(resolve(gitDir, '.git/hooks'), name, script);
+
+const writeEditor = (dir: string, script: string) => {
+  const editorPath = resolve(dir, 'editor.sh');
+  writeFileSync(editorPath, script);
+  return { GIT_EDITOR: `sh '${editorPath}'` };
+};
+
+type Cli = Awaited<ReturnType<typeof runCli>>;
+
+const chooseEdit = async (oco: Cli) => {
+  await oco.findByText('Confirm the commit message?');
+  oco.userEvent.keyboard('[ArrowDown][ArrowDown][Enter]');
+};
+
+const confirmMessage = async (oco: Cli) => {
+  await oco.findByText('Confirm the commit message?');
+  oco.userEvent.keyboard('[Enter]');
+};
+
+describe('errors', () => {
+  it('shows the output of a failed git commit instead of a provider error', async () => {
+    const { gitDir, env } = await prepare();
+    await stageGreeting(gitDir);
+    writeGitHook(
+      gitDir,
+      'pre-commit',
+      'echo "complexity limit exceeded in index.ts"; exit 1'
+    );
+
+    const oco = await runCli(['--yes'], { cwd: gitDir, env });
+
+    expect(await waitForExit(oco)).toBe(1);
+    const output = oco.getStdallStr();
+    expect(output).toContain('complexity limit exceeded in index.ts');
+    expect(output).not.toMatch(/credit|billing|api key|model|oco setup/i);
+    expect(output).not.toContain('git commit -m');
+    await assertGitStatus(gitDir, 'A  index.ts');
+  });
+
+  it.each([1, 2] as const)(
+    'reports a failed push after the commit with %s remote(s)',
+    async (remotes) => {
+      const { gitDir, remoteDir, env } = await prepare({ remotes });
+      await stageGreeting(gitDir);
+      writeHook(
+        resolve(remoteDir!, 'hooks'),
+        'pre-receive',
+        'echo "model quota exceeded for this branch"; exit 1'
+      );
+
+      const oco = await runCli([], {
+        cwd: gitDir,
+        env: { ...env, OCO_GITPUSH: 'true' }
+      });
+      await confirmMessage(oco);
+      await oco.findByText(/Do you want to run `git push`|Choose a remote/);
+      oco.userEvent.keyboard('[Enter]');
+
+      expect(await waitForExit(oco)).toBe(1);
+      const output = oco.getStdallStr();
+      expect(output).toMatch(/commit was created, but the push failed/i);
+      expect(output).toContain('model quota exceeded for this branch');
+      expect(output).not.toMatch(/credits|billing|api key|oco setup/i);
+      await assertHeadCommit(gitDir, MESSAGE);
+    }
+  );
+
+  it('does not push from a detached HEAD', async () => {
+    const { gitDir, remoteDir, env } = await prepare({ remotes: 1 });
+    await prepareRepo(
+      gitDir,
+      { 'README.md': '# Test\n' },
+      { commitMessage: 'docs: add a readme' }
+    );
+    const branch = await getCurrentBranchName(gitDir);
+    await runGit(['checkout', '--detach'], gitDir);
+    await stageGreeting(gitDir);
+
+    const oco = await runCli([], {
+      cwd: gitDir,
+      env: { ...env, OCO_GITPUSH: 'true' }
+    });
+    await confirmMessage(oco);
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(oco.getStdallStr()).toMatch(/HEAD is detached/);
+    await assertHeadCommit(gitDir, MESSAGE);
+    expect(await remoteBranchExists(remoteDir!, branch)).toBe(false);
+  });
+
+  it('does not report its own token limit error as insufficient credits', async () => {
+    const { gitDir, server, env } = await prepare();
+    await stageGreeting(gitDir);
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: {
+        ...env,
+        OCO_TOKENS_MAX_INPUT: '4096',
+        OCO_TOKENS_MAX_OUTPUT: '4096'
+      }
+    });
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(oco.getStdallStr()).toContain('OCO_TOKENS_MAX_OUTPUT');
+    expect(oco.getStdallStr()).not.toMatch(/credits/i);
+    expect(server.requestBodies).toHaveLength(0);
+  });
+});

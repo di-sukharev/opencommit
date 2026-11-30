@@ -1,16 +1,30 @@
-import { execa } from 'execa';
+import { execa, ExecaError } from 'execa';
 import { readFileSync, existsSync } from 'fs';
 import ignore, { Ignore } from 'ignore';
 import { join, resolve as pathResolve } from 'path';
 import { homedir } from 'os';
 import { outro, spinner } from '@clack/prompts';
 
+/**
+ * Returns what git printed, or the reason why git did not start. The message
+ * of an execa error also has the whole command line, so it can be very long.
+ */
+export const getGitErrorOutput = (error: unknown): string => {
+  const { all, stderr, originalMessage, exitCode, message } =
+    error as ExecaError;
+  return (
+    all?.trim() ||
+    stderr?.trim() ||
+    originalMessage ||
+    (exitCode === undefined ? message : `git exited with code ${exitCode}`)
+  );
+};
+
 export const assertGitRepo = async () => {
   try {
     await execa('git', ['rev-parse']);
   } catch (error) {
-    const { stderr, message } = error as { stderr?: string; message: string };
-    throw new Error(stderr?.trim() || message);
+    throw new Error(getGitErrorOutput(error));
   }
 };
 
