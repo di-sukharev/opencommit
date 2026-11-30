@@ -1,5 +1,4 @@
 import AnthropicClient from '@anthropic-ai/sdk';
-import { HttpsProxyAgent } from 'https-proxy-agent';
 import {
   MessageCreateParamsNonStreaming,
   MessageParam
@@ -7,6 +6,7 @@ import {
 import { OpenAI } from 'openai';
 import { normalizeEngineError } from '../utils/engineErrorHandler';
 import { GenerateCommitMessageErrorEnum } from '../utils/generateCommitMessageErrors';
+import { createProxyAgent } from '../utils/proxy';
 import { removeContentTags } from '../utils/removeContentTags';
 import { tokenCount } from '../utils/tokenCount';
 import { AiEngine, AiEngineConfig } from './Engine';
@@ -54,10 +54,7 @@ export class AnthropicEngine implements AiEngine {
       clientOptions.baseURL = this.config.baseURL;
     }
 
-    const proxy = config.proxy;
-    if (proxy) {
-      clientOptions.httpAgent = new HttpsProxyAgent(proxy);
-    }
+    clientOptions.httpAgent = createProxyAgent(this.config.proxy);
 
     this.client = new AnthropicClient(clientOptions);
   }
