@@ -9,3 +9,10 @@ export const isReasoningModel = (model: string, override?: boolean): boolean =>
   typeof override === 'boolean'
     ? override
     : /^(o[1-9]|gpt-[5-9])/.test(model) && !canDisableReasoning(model);
+
+// These models reject instructions in the system and developer roles.
+const NO_SYSTEM_ROLE_MODELS = ['o1-mini', 'o1-preview'];
+
+/** Returns whether an OpenAI model accepts messages with the system role. */
+export const supportsSystemRole = (model: string): boolean =>
+  !NO_SYSTEM_ROLE_MODELS.some((name) => model.startsWith(name));

@@ -3,7 +3,11 @@ import { parseCustomHeaders } from '../utils/customHeaders';
 import { normalizeEngineError } from '../utils/engineErrorHandler';
 import { GenerateCommitMessageErrorEnum } from '../utils/generateCommitMessageErrors';
 import { createProxyFetch } from '../utils/proxy';
-import { canDisableReasoning, isReasoningModel } from '../utils/reasoningModel';
+import {
+  canDisableReasoning,
+  isReasoningModel,
+  supportsSystemRole
+} from '../utils/reasoningModel';
 import { removeContentTags } from '../utils/removeContentTags';
 import { tokenCount } from '../utils/tokenCount';
 import { AiEngine, AiEngineConfig } from './Engine';
@@ -67,7 +71,7 @@ export class OpenAiEngine implements AiEngine {
 
     const params = {
       model: this.config.model,
-      messages,
+      messages: this.getSupportedMessages(messages),
       ...this.getOutputParams(isReasoning, reasoningTokens)
     };
 
@@ -96,6 +100,18 @@ export class OpenAiEngine implements AiEngine {
       throw normalizeEngineError(error, this.providerName, this.config.model);
     }
   };
+
+  private getSupportedMessages(
+    messages: Array<OpenAI.Chat.Completions.ChatCompletionMessageParam>
+  ): Array<OpenAI.Chat.Completions.ChatCompletionMessageParam> {
+    if (supportsSystemRole(this.config.model)) return messages;
+
+    return messages.map((message) =>
+      message.role === 'system'
+        ? { role: 'user', content: message.content }
+        : message
+    );
+  }
 
   private getOutputParams(isReasoning: boolean, reasoningTokens: number) {
     if (isReasoning) return { max_completion_tokens: reasoningTokens };

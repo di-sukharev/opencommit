@@ -190,6 +190,47 @@ describe('OpenAiEngine', () => {
     }
   );
 
+  it.each(['o1-mini', 'o1-mini-2024-09-12', 'o1-preview'])(
+    'sends the instructions as a user message to %s',
+    async (model) => {
+      const engine = new OpenAiEngine({ ...baseConfig, model });
+      const create = jest
+        .spyOn(engine.client.chat.completions, 'create')
+        .mockResolvedValue({
+          choices: [{ message: { content: 'feat(openai): no system role' } }]
+        } as any);
+
+      await engine.generateCommitMessage(messages);
+
+      expect(create).toHaveBeenCalledWith({
+        model,
+        messages: [
+          { role: 'user', content: 'system message' },
+          { role: 'user', content: 'diff --git a/file b/file' }
+        ],
+        max_completion_tokens: 1024
+      });
+    }
+  );
+
+  it.each(['gpt-4o-mini', 'o1', 'o3-mini'])(
+    'keeps the system message for %s',
+    async (model) => {
+      const engine = new OpenAiEngine({ ...baseConfig, model });
+      const create = jest
+        .spyOn(engine.client.chat.completions, 'create')
+        .mockResolvedValue({
+          choices: [{ message: { content: 'feat(openai): system role' } }]
+        } as any);
+
+      await engine.generateCommitMessage(messages);
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ messages })
+      );
+    }
+  );
+
   it('forces standard params when isReasoning is explicitly false', async () => {
     const engine = new OpenAiEngine({
       ...baseConfig,
