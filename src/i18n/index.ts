@@ -1,4 +1,4 @@
-import ar_EG from '../i18n/ar_EG.json' with { type: 'json' };
+import ar from '../i18n/ar.json' with { type: 'json' };
 import cs from '../i18n/cs.json' with { type: 'json' };
 import de from '../i18n/de.json' with { type: 'json' };
 import en from '../i18n/en.json' with { type: 'json' };
@@ -34,11 +34,12 @@ export enum I18nLocals {
   es_ES = 'es_ES',
   sv = 'sv',
   ru = 'ru',
+  vi_VN = 'vi_VN',
   id_ID = 'id_ID',
   pl = 'pl',
   tr = 'tr',
   th = 'th',
-  ar_EG = 'ar_EG'
+  ar = 'ar'
 }
 
 export const i18n = {
@@ -61,7 +62,7 @@ export const i18n = {
   pl,
   tr,
   th,
-  ar_EG
+  ar
 };
 
 export const I18N_CONFIG_ALIAS: { [key: string]: string[] } = {
@@ -84,7 +85,7 @@ export const I18N_CONFIG_ALIAS: { [key: string]: string[] } = {
   pl: ['pl', 'Polish', 'Polski'],
   tr: ['tr', 'Turkish', 'Turkish'],
   th: ['th', 'Thai', 'ไทย'],
-  ar_EG: ['ar_EG', 'ar', 'Arabic', 'العربية']
+  ar: ['ar', 'Arabic', 'العربية']
 };
 
 export function getI18nLocal(value: string): string | boolean {

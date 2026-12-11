@@ -549,6 +549,20 @@ describe('config', () => {
       ).toMatchObject(DEFAULT_CONFIG);
     });
 
+    it.each(['ar', 'Arabic', 'العربية'])(
+      'stores the Arabic language set as %s',
+      (language) => {
+        setConfig(
+          [[CONFIG_KEYS.OCO_LANGUAGE, language]],
+          globalConfigFile.filePath
+        );
+
+        expect(
+          getConfig({ globalPath: globalConfigFile.filePath }).OCO_LANGUAGE
+        ).toBe('ar');
+      }
+    );
+
     it('lets only the owner access a new and an existing global file', () => {
       const { filePath } = globalConfigFile;
       const setKey = () =>
