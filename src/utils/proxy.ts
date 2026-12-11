@@ -202,10 +202,13 @@ export function getAxiosProxyOptions(proxy: ResolvedProxy): AxiosRequestConfig {
 }
 
 export function setupProxy(proxySetting?: ProxySetting) {
+  // The fetch built into Node.js can reject a dispatcher of another undici
+  // version, so the CLI uses the fetch of the undici package.
+  globalThis.fetch = undiciFetch as unknown as typeof fetch;
+
   try {
     const proxy = resolveProxy(proxySetting);
 
-    // The global dispatcher of undici affects globalThis.fetch.
     setGlobalDispatcher(proxy ? createProxyDispatcher(proxy) : new Agent());
 
     Object.assign(
