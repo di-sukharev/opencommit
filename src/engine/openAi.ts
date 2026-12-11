@@ -48,8 +48,8 @@ export class OpenAiEngine implements AiEngine {
     }
 
     // Use the native fetch, resolved at call time, instead of the SDK's
-    // bundled fetch, which can fail early in some Node.js versions. The native
-    // fetch ignores `httpAgent`, so the proxy goes through its dispatcher.
+    // bundled fetch, which can fail early in some Node.js versions. Fetch
+    // ignores `httpAgent`, so createProxyFetch applies the proxy.
     clientOptions.fetch = createProxyFetch(config.proxy);
 
     this.client = new OpenAI(clientOptions);

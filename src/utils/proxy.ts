@@ -2,7 +2,13 @@ import axios, { AxiosRequestConfig } from 'axios';
 import http from 'http';
 import https from 'https';
 import { HttpsProxyAgent } from 'https-proxy-agent';
-import { Agent, Dispatcher, ProxyAgent, setGlobalDispatcher } from 'undici';
+import {
+  Agent,
+  Dispatcher,
+  fetch as undiciFetch,
+  ProxyAgent,
+  setGlobalDispatcher
+} from 'undici';
 
 /** The value of OCO_PROXY. */
 export type ProxySetting = string | null | undefined;
@@ -152,13 +158,31 @@ function createProxyDispatcher({
 
 /**
  * Returns a fetch that sends requests through the proxy. Without a proxy, it
- * uses the default dispatcher. It resolves globalThis.fetch at call time.
+ * uses globalThis.fetch, resolved at call time.
+ *
+ * With a proxy, it uses the fetch of the undici package, the same version as
+ * the dispatcher. The fetch built into Node.js can reject a dispatcher of
+ * another undici version. That fetch does not accept a Request of the
+ * built-in fetch, so the request goes to it in parts. The body is read in
+ * full to keep its content length.
  */
 export function createProxyFetch(proxy: ResolvedProxy): typeof fetch {
-  const dispatcher = proxy ? createProxyDispatcher(proxy) : undefined;
+  if (!proxy) {
+    return (input, init) => globalThis.fetch(input, init);
+  }
 
-  return (input, init) =>
-    globalThis.fetch(input, { ...init, dispatcher } as RequestInit);
+  const dispatcher = createProxyDispatcher(proxy);
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const response = await undiciFetch(request.url, {
+      method: request.method,
+      headers: [...request.headers],
+      body: request.body ? await request.arrayBuffer() : undefined,
+      signal: request.signal,
+      dispatcher
+    });
+    return response as unknown as Response;
+  };
 }
 
 /**
