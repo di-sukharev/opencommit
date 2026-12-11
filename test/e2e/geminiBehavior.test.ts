@@ -9,6 +9,7 @@ import {
   startMockGeminiServer,
   waitForExit
 } from './utils';
+import { startProxy } from '../proxyDouble';
 
 it('built CLI ignores Gemini executable code parts when creating the commit message', async () => {
   const { gitDir, cleanup } = await prepareEnvironment({ remotes: 0 });
@@ -102,6 +103,49 @@ it('built CLI surfaces Gemini LANGUAGE finish reasons as errors', async () => {
     ).toBeInTheConsole();
     expect(await waitForExit(oco)).toBe(1);
   } finally {
+    await server.cleanup();
+    await cleanup();
+  }
+});
+
+it('built CLI sends Gemini requests through OCO_PROXY', async () => {
+  const { gitDir, cleanup } = await prepareEnvironment({ remotes: 0 });
+  const server = await startMockGeminiServer({
+    candidates: [
+      {
+        index: 0,
+        content: {
+          role: 'model',
+          parts: [{ text: 'feat(gemini): send requests through the proxy' }]
+        },
+        finishReason: 'STOP'
+      }
+    ]
+  });
+  const proxy = await startProxy();
+
+  try {
+    await prepareRepo(
+      gitDir,
+      {
+        'index.ts': 'console.log("Hello World");\n'
+      },
+      { stage: true }
+    );
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: getMockGeminiEnv(server.baseUrl, { OCO_PROXY: proxy.url })
+    });
+
+    expect(await waitForExit(oco)).toBe(0);
+    await assertHeadCommit(
+      gitDir,
+      'feat(gemini): send requests through the proxy'
+    );
+    expect(proxy.targets).toEqual([new URL(server.baseUrl).host]);
+  } finally {
+    await proxy.close();
     await server.cleanup();
     await cleanup();
   }

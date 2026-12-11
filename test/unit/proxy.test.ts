@@ -138,6 +138,15 @@ describe('proxy utilities', () => {
       await expect(request(url)).resolves.toMatchObject({ statusCode: 200 });
     });
 
+    it('should send fetch requests through the proxy', async () => {
+      // Nothing listens on the discard port.
+      setupProxy('http://127.0.0.1:9');
+      await expect(fetch(url)).rejects.toThrow('fetch failed');
+
+      setupProxy(null);
+      await expect(fetch(url)).resolves.toMatchObject({ status: 200 });
+    });
+
     it('should block requests when OCO_PROXY is not supported', async () => {
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
