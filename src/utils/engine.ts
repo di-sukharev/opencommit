@@ -7,7 +7,7 @@ import { GeminiEngine } from '../engine/gemini';
 import { LlamaCppEngine } from '../engine/llamacpp';
 import { OllamaEngine } from '../engine/ollama';
 import { OpenAiEngine } from '../engine/openAi';
-import { MistralAiEngine } from '../engine/mistral';
+import { MistralEngine } from '../engine/mistral';
 import { TestAi, TestMockType } from '../engine/testAi';
 import { GroqEngine } from '../engine/groq';
 import { MLXEngine } from '../engine/mlx';
@@ -80,7 +80,7 @@ export function getEngine(config = getConfig()): AiEngine {
       return new GroqEngine(DEFAULT_CONFIG);
 
     case OCO_AI_PROVIDER_ENUM.MISTRAL:
-      return new MistralAiEngine(DEFAULT_CONFIG);
+      return new MistralEngine(DEFAULT_CONFIG);
 
     case OCO_AI_PROVIDER_ENUM.MLX:
       return new MLXEngine(DEFAULT_CONFIG);

@@ -33,7 +33,7 @@ describe('normalizeEngineError', () => {
       429,
       { error: { message: 'You exceeded a limit.', type: code, code } },
       undefined,
-      {}
+      new Headers()
     );
 
     expect(normalizeEngineError(error, 'openai', 'gpt-4o-mini')).toBeInstanceOf(
