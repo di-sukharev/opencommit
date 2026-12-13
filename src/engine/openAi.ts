@@ -1,4 +1,4 @@
-import { OpenAI } from 'openai';
+import { type ClientOptions, OpenAI } from 'openai';
 import { parseCustomHeaders } from '../utils/customHeaders';
 import { normalizeEngineError } from '../utils/engineErrorHandler';
 import { GenerateCommitMessageErrorEnum } from '../utils/generateCommitMessageErrors';
@@ -9,6 +9,28 @@ import { tokenCount } from '../utils/tokenCount';
 import { AiEngine, AiEngineConfig } from './Engine';
 
 export interface OpenAiConfig extends AiEngineConfig {}
+
+/** The SDK client, adapted to OpenAI-compatible APIs of other providers. */
+class OpenAiClient extends OpenAI {
+  constructor(options: ClientOptions) {
+    super(options);
+    // The SDK adds the headers of OPENAI_CUSTOM_HEADERS to the requests of
+    // every client, and no option turns this off.
+    this._options.defaultHeaders = options.defaultHeaders;
+  }
+
+  // The SDK reads the details of an error only from the `error` field. Some
+  // APIs, such as Mistral, send them at the top level of the body.
+  protected makeStatusError(
+    status: number,
+    body: { error?: unknown } | undefined,
+    message: string | undefined,
+    headers: Headers
+  ) {
+    const errorBody = body?.error ? body : { error: body };
+    return super.makeStatusError(status, errorBody, message, headers);
+  }
+}
 
 export class OpenAiEngine implements AiEngine {
   config: OpenAiConfig;
@@ -25,7 +47,7 @@ export class OpenAiEngine implements AiEngine {
   constructor(config: OpenAiConfig, compatibleProvider?: string) {
     this.config = config;
 
-    const clientOptions: OpenAI.ClientOptions = {
+    const clientOptions: ClientOptions = {
       apiKey: config.apiKey
     };
 
@@ -47,12 +69,9 @@ export class OpenAiEngine implements AiEngine {
       }
     }
 
-    // Use the native fetch, resolved at call time, instead of the SDK's
-    // bundled fetch, which can fail early in some Node.js versions. Fetch
-    // ignores `httpAgent`, so createProxyFetch applies the proxy.
     clientOptions.fetch = createProxyFetch(config.proxy);
 
-    this.client = new OpenAI(clientOptions);
+    this.client = new OpenAiClient(clientOptions);
   }
 
   public generateCommitMessage = async (
@@ -97,7 +116,7 @@ export class OpenAiEngine implements AiEngine {
     }
   };
 
-  private getOutputParams(isReasoning: boolean, reasoningTokens: number) {
+  protected getOutputParams(isReasoning: boolean, reasoningTokens: number) {
     if (isReasoning) return { max_completion_tokens: reasoningTokens };
 
     const { model, maxTokensOutput } = this.config;

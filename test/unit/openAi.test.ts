@@ -47,7 +47,8 @@ describe('OpenAiEngine', () => {
   describe.each([
     OCO_AI_PROVIDER_ENUM.DEEPSEEK,
     OCO_AI_PROVIDER_ENUM.GROQ,
-    OCO_AI_PROVIDER_ENUM.MINIMAX
+    OCO_AI_PROVIDER_ENUM.MINIMAX,
+    OCO_AI_PROVIDER_ENUM.MISTRAL
   ])('with the OpenAI-compatible %s provider', (provider) => {
     let env: jest.ReplaceProperty<NodeJS.ProcessEnv>;
 
@@ -86,6 +87,46 @@ describe('OpenAiEngine', () => {
       expect(engine.client.project).toBeNull();
     });
   });
+
+  it.each([
+    OCO_AI_PROVIDER_ENUM.OPENAI,
+    OCO_AI_PROVIDER_ENUM.DEEPSEEK,
+    OCO_AI_PROVIDER_ENUM.GROQ,
+    OCO_AI_PROVIDER_ENUM.MINIMAX,
+    OCO_AI_PROVIDER_ENUM.MISTRAL
+  ])(
+    'sends only the key and the headers of the config to %s',
+    async (provider) => {
+      const env = jest.replaceProperty(process, 'env', {
+        ...process.env,
+        OPENAI_ADMIN_KEY: 'test-ambient-admin-key',
+        OPENAI_CUSTOM_HEADERS:
+          'Authorization: Bearer test-ambient-key\nx-ambient: test'
+      });
+      const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({
+          choices: [{ message: { content: 'fix: send the config' } }]
+        })
+      );
+
+      try {
+        await getEngine({
+          ...DEFAULT_CONFIG,
+          OCO_AI_PROVIDER: provider,
+          OCO_API_KEY: 'test-configured-key',
+          OCO_API_CUSTOM_HEADERS: '{"x-configured":"test"}'
+        }).generateCommitMessage(messages);
+
+        const headers = new Headers(fetch.mock.calls[0][1]?.headers);
+        expect(headers.get('authorization')).toBe('Bearer test-configured-key');
+        expect(headers.get('x-configured')).toBe('test');
+        expect(headers.has('x-ambient')).toBe(false);
+      } finally {
+        fetch.mockRestore();
+        env.restore();
+      }
+    }
+  );
 
   it('uses max_completion_tokens for reasoning models', async () => {
     const engine = new OpenAiEngine({
