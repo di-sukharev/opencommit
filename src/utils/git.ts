@@ -157,14 +157,12 @@ export const gitAdd = async ({ files }: { files: string[] }) => {
 const LOCK_FILE =
   /(\.lock(b|ed|file)?|[-.]lock\.(hcl|json|toml|txt|ya?ml)|pnpm-lock\.[^/]+\.yaml)$/;
 
+// Match the extension only. A substring match also drops config files such as
+// .svgo.yml and .svgrrc.
+const IMAGE_FILE = /\.(svg|png|jpe?g|webp|gif)$/i;
+
 const isFileExcludedFromDiff = (file: string) =>
-  LOCK_FILE.test(file) ||
-  file.includes('.svg') ||
-  file.includes('.png') ||
-  file.includes('.jpg') ||
-  file.includes('.jpeg') ||
-  file.includes('.webp') ||
-  file.includes('.gif');
+  LOCK_FILE.test(file) || IMAGE_FILE.test(file);
 
 // Git shows a rename only when one command gets both of its paths.
 const groupRenamedPaths = async (
