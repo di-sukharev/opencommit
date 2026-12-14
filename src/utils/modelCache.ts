@@ -7,7 +7,8 @@ const MODEL_CACHE_PATH = pathJoin(homedir(), '.opencommit-models.json');
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 // Version 2 separates the lists by base URL. Files of other versions, such as
-// the empty object of an interrupted refresh, count as no cache.
+// the empty object that an interrupted refresh of an earlier release left,
+// count as no cache.
 const CACHE_VERSION = 2;
 
 /** Model lists by provider, then by base URL ('' is the default URL). */
@@ -329,16 +330,6 @@ export async function fetchModelsForProvider(
   });
 
   return models;
-}
-
-export function clearModelCache(): void {
-  try {
-    if (existsSync(MODEL_CACHE_PATH)) {
-      writeFileSync(MODEL_CACHE_PATH, '{}', 'utf8');
-    }
-  } catch {
-    // Silently fail
-  }
 }
 
 export function getCacheInfo(): {

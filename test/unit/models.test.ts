@@ -170,6 +170,17 @@ describe('the model cache', () => {
     expect(await runModels()).not.toContain('gpt-gateway');
   });
 
+  it('keeps the lists of other URLs when it refreshes one URL', async () => {
+    await runModels(apiUrl, true);
+    fetch.mockImplementation(async () =>
+      Response.json({ data: [{ id: 'gpt-default' }] })
+    );
+    await runModels(undefined, true);
+
+    expect(await runModels(apiUrl)).toContain('gpt-gateway');
+    expect(await runModels()).toContain('gpt-default');
+  });
+
   it('fetches the models of a URL without a cached list', async () => {
     await fetchModelsForProvider('openai', apiKey, apiUrl);
     await fetchModelsForProvider('openai', apiKey, apiUrl);

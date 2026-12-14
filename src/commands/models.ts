@@ -10,7 +10,6 @@ import {
 } from './config';
 import {
   fetchModelsForProvider,
-  clearModelCache,
   getCacheInfo,
   getCachedModels
 } from '../utils/modelCache';
@@ -69,9 +68,6 @@ async function refreshModels(
 ): Promise<void> {
   const loadingSpinner = spinner();
   loadingSpinner.start(`Fetching models from ${provider}...`);
-
-  // Clear cache first
-  clearModelCache();
 
   try {
     const models = await fetchModelsForProvider(provider, apiKey, apiUrl, true);
