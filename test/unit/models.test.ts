@@ -125,7 +125,11 @@ describe('the model cache', () => {
   const cachePath = join(testHome, '.opencommit-models.json');
   let fetch: jest.SpiedFunction<typeof globalThis.fetch>;
 
-  const runModels = async (apiUrl?: string, refresh = false) => {
+  const runModels = async (
+    apiUrl?: string,
+    refresh = false,
+    provider?: string
+  ) => {
     writeFileSync(
       configPath,
       [
@@ -139,7 +143,7 @@ describe('the model cache', () => {
     const env = jest.replaceProperty(process, 'env', {});
     const log = jest.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      await modelsCommand.callback!({ flags: { refresh } });
+      await modelsCommand.callback!({ flags: { refresh, provider } });
       return log.mock.calls.join('\n');
     } finally {
       log.mockRestore();
@@ -179,6 +183,37 @@ describe('the model cache', () => {
 
     expect(await runModels(apiUrl)).toContain('gpt-gateway');
     expect(await runModels()).toContain('gpt-default');
+  });
+
+  it('updates the same list when the provider name changes case', async () => {
+    await runModels(undefined, true);
+    fetch.mockImplementation(async () =>
+      Response.json({ data: [{ id: 'gpt-new' }] })
+    );
+    await runModels(undefined, true, 'OpenAI');
+
+    expect(await runModels()).toContain('gpt-new');
+  });
+
+  it('expires each list seven days after its own refresh', async () => {
+    const start = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      await runModels(apiUrl, true);
+      clock.mockReturnValue(start + 6 * day);
+      await runModels(undefined, true);
+      clock.mockReturnValue(start + 7 * day);
+      fetch.mockClear();
+
+      await fetchModelsForProvider('openai', apiKey, apiUrl);
+      await fetchModelsForProvider('openai', apiKey);
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        `${apiUrl}/models`
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('fetches the models of a URL without a cached list', async () => {

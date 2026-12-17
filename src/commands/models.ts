@@ -8,11 +8,7 @@ import {
   OCO_AI_PROVIDER_ENUM,
   getConfig
 } from './config';
-import {
-  fetchModelsForProvider,
-  getCacheInfo,
-  getCachedModels
-} from '../utils/modelCache';
+import { fetchModelsForProvider, getCacheInfo } from '../utils/modelCache';
 
 function formatCacheAge(timestamp: number | null): string {
   if (!timestamp) return 'never';
@@ -31,11 +27,9 @@ function formatCacheAge(timestamp: number | null): string {
   return 'just now';
 }
 
-async function listModels(provider: string, apiUrl?: string): Promise<void> {
+function listModels(provider: string, models: string[]): void {
   const config = getConfig();
   const currentModel = config.OCO_MODEL;
-
-  let models = getCachedModels(provider, apiUrl) ?? [];
 
   if (models.length === 0) {
     // Fallback to hardcoded list
@@ -73,8 +67,7 @@ async function refreshModels(
     const models = await fetchModelsForProvider(provider, apiKey, apiUrl, true);
     loadingSpinner.stop(`${chalk.green('+')} Fetched ${models.length} models`);
 
-    // List the models
-    await listModels(provider, apiUrl);
+    listModels(provider, models);
   } catch (error) {
     loadingSpinner.stop(chalk.red('Failed to fetch models'));
     console.error(
@@ -95,7 +88,7 @@ export const modelsCommand = command(
       refresh: {
         type: Boolean,
         alias: 'r',
-        description: 'Clear cache and re-fetch models from the provider',
+        description: 'Refresh the model list for the selected provider and URL',
         default: false
       },
       provider: {
@@ -113,8 +106,11 @@ export const modelsCommand = command(
 
     intro(chalk.bgCyan(' OpenCommit Models '));
 
-    // Show cache info
-    const cacheInfo = getCacheInfo();
+    // The configured key and URL belong to the configured provider only.
+    const { OCO_API_KEY: apiKey, OCO_API_URL: apiUrl }: Partial<ConfigType> =
+      provider.toLowerCase() === configuredProvider.toLowerCase() ? config : {};
+
+    const cacheInfo = getCacheInfo(provider, apiUrl);
     if (cacheInfo.timestamp) {
       console.log(
         chalk.dim(
@@ -130,14 +126,10 @@ export const modelsCommand = command(
       console.log(chalk.dim('  No cached models'));
     }
 
-    // The configured key and URL belong to the configured provider only.
-    const { OCO_API_KEY: apiKey, OCO_API_URL: apiUrl }: Partial<ConfigType> =
-      provider.toLowerCase() === configuredProvider.toLowerCase() ? config : {};
-
     if (flags.refresh) {
       await refreshModels(provider, apiKey, apiUrl);
     } else {
-      await listModels(provider, apiUrl);
+      listModels(provider, cacheInfo.models);
     }
 
     outro(`Run ${chalk.cyan('oco models --refresh')} to update the model list`);
