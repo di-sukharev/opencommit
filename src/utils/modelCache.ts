@@ -6,47 +6,44 @@ import { MODEL_LIST, OCO_AI_PROVIDER_ENUM } from '../commands/config';
 const MODEL_CACHE_PATH = pathJoin(homedir(), '.opencommit-models.json');
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-// Version 2 separates the lists by base URL. Files of other versions, such as
-// the empty object of an interrupted refresh, count as no cache.
-const CACHE_VERSION = 2;
+// Earlier versions cannot tell when each list was fetched.
+const CACHE_VERSION = 3;
 
-/** Model lists by provider, then by base URL ('' is the default URL). */
-type CachedModels = Record<string, Record<string, string[]>>;
-
-interface ModelCache {
-  version: typeof CACHE_VERSION;
+interface CachedList {
   timestamp: number;
-  models: CachedModels;
+  models: string[];
 }
 
-function readCache(): ModelCache | null {
+/** Lists by provider and base URL. The empty string selects the default URL. */
+type CachedModels = Record<string, Record<string, CachedList>>;
+
+function readCache(): CachedModels {
   try {
-    if (!existsSync(MODEL_CACHE_PATH)) {
-      return null;
-    }
+    if (!existsSync(MODEL_CACHE_PATH)) return {};
     const cache = JSON.parse(readFileSync(MODEL_CACHE_PATH, 'utf8'));
-    return cache?.version === CACHE_VERSION ? cache : null;
+    if (cache?.version !== CACHE_VERSION) return {};
+
+    const lists: CachedModels = cache.models;
+    const cutoff = Date.now() - CACHE_TTL_MS;
+    for (const [provider, urls] of Object.entries(lists)) {
+      for (const [url, list] of Object.entries(urls)) {
+        if (list.timestamp <= cutoff) delete urls[url];
+      }
+      if (!Object.keys(urls).length) delete lists[provider];
+    }
+    return lists;
   } catch {
-    return null;
+    return {};
   }
 }
 
 function writeCache(models: CachedModels): void {
   try {
-    const cache: ModelCache = {
-      version: CACHE_VERSION,
-      timestamp: Date.now(),
-      models
-    };
+    const cache = { version: CACHE_VERSION, models };
     writeFileSync(MODEL_CACHE_PATH, JSON.stringify(cache, null, 2), 'utf8');
   } catch {
-    // Silently fail if we can't write cache
+    // A cache write failure must not prevent model selection.
   }
-}
-
-function isCacheValid(cache: ModelCache | null): boolean {
-  if (!cache) return false;
-  return Date.now() - cache.timestamp < CACHE_TTL_MS;
 }
 
 interface ModelListItem {
@@ -237,18 +234,16 @@ export async function fetchModelsForProvider(
   baseUrl?: string,
   forceRefresh: boolean = false
 ): Promise<string[]> {
-  const cache = readCache();
-  const providerCache = cache?.models[provider];
+  const providerKey = provider.toLowerCase();
   const cacheKey = baseUrl ?? '';
-
-  // Return cached models if valid (unless force refresh)
-  if (!forceRefresh && isCacheValid(cache) && providerCache?.[cacheKey]) {
-    return providerCache[cacheKey];
+  if (!forceRefresh) {
+    const cached = readCache()[providerKey]?.[cacheKey];
+    if (cached) return cached.models;
   }
 
   let models: string[] = [];
 
-  switch (provider.toLowerCase()) {
+  switch (providerKey) {
     case OCO_AI_PROVIDER_ENUM.OPENAI:
       if (apiKey) {
         models = await fetchOpenAIModels(apiKey, baseUrl);
@@ -322,42 +317,24 @@ export async function fetchModelsForProvider(
       models = MODEL_LIST.openai;
   }
 
-  // Update cache
+  const cache = readCache();
   writeCache({
-    ...cache?.models,
-    [provider]: { ...providerCache, [cacheKey]: models }
+    ...cache,
+    [providerKey]: {
+      ...cache[providerKey],
+      [cacheKey]: { timestamp: Date.now(), models }
+    }
   });
 
   return models;
 }
 
-export function clearModelCache(): void {
-  try {
-    if (existsSync(MODEL_CACHE_PATH)) {
-      writeFileSync(MODEL_CACHE_PATH, '{}', 'utf8');
-    }
-  } catch {
-    // Silently fail
-  }
-}
-
-export function getCacheInfo(): {
-  timestamp: number | null;
-  providers: string[];
-} {
+export function getCacheInfo(provider: string, baseUrl?: string) {
   const cache = readCache();
-  if (!cache) {
-    return { timestamp: null, providers: [] };
-  }
+  const list = cache[provider.toLowerCase()]?.[baseUrl ?? ''];
   return {
-    timestamp: cache.timestamp,
-    providers: Object.keys(cache.models)
+    timestamp: list?.timestamp ?? null,
+    providers: Object.keys(cache),
+    models: list?.models ?? []
   };
-}
-
-export function getCachedModels(
-  provider: string,
-  baseUrl?: string
-): string[] | null {
-  return readCache()?.models[provider]?.[baseUrl ?? ''] ?? null;
 }

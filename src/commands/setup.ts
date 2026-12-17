@@ -220,7 +220,7 @@ async function selectModel(
   }
 
   // Check cache info for display
-  const cacheInfo = getCacheInfo();
+  const cacheInfo = getCacheInfo(provider);
   const cacheAge = formatCacheAge(cacheInfo.timestamp);
 
   if (usedFallback) {

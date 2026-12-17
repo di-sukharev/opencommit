@@ -260,13 +260,12 @@ export const seedModelCache = async (
     modelCachePath,
     JSON.stringify(
       {
-        version: 2,
-        timestamp: Date.now(),
+        version: 3,
         // '' is the default base URL of a provider.
         models: Object.fromEntries(
           Object.entries(models).map(([provider, list]) => [
             provider,
-            { '': list }
+            { '': { timestamp: Date.now(), models: list } }
           ])
         )
       },
