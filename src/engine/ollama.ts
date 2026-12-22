@@ -12,6 +12,23 @@ interface OllamaConfig extends AiEngineConfig {
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 const OLLAMA_CHAT_PATH = '/api/chat';
 
+// Some models wrap the whole reply in fenced JSON, such as
+// {"response": "<message>"}. Any other reply stays as it is.
+const unwrapJsonReply = (reply: string): string => {
+  const json = reply.match(/^```(?:json)?\s*(\{[\s\S]*\})\s*```$/i)?.[1];
+  if (!json) return reply;
+
+  try {
+    const { response, content } = JSON.parse(json);
+    const message = [response, content].find(
+      (value) => typeof value === 'string'
+    );
+    return message?.trim() ?? reply;
+  } catch {
+    return reply;
+  }
+};
+
 export class OllamaEngine implements AiEngine {
   config: OllamaConfig;
   client: AxiosInstance;
@@ -52,8 +69,8 @@ export class OllamaEngine implements AiEngine {
       const response = await this.client.post(this.chatUrl, params);
 
       const { message } = response.data;
-      let content = message?.content;
-      return removeContentTags(content, 'think');
+      const content = removeContentTags(message?.content, 'think');
+      return content && unwrapJsonReply(content);
     } catch (error) {
       throw normalizeEngineError(error, 'ollama', this.config.model);
     }
