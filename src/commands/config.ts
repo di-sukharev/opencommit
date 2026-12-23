@@ -121,7 +121,7 @@ export const MODEL_LIST = {
   deepseek: ['deepseek-v4-flash', 'deepseek-v4-pro'],
 
   // https://api.minimax.io/v1/models (requires an API key)
-  minimax: ['MiniMax-M3', 'MiniMax-M2.7'],
+  minimax: ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M2.7'],
 
   // OpenRouter available models
   // input_modalities: 'text'
