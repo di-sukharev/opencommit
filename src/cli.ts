@@ -30,7 +30,9 @@ import {
 } from './utils/provider';
 import { runMigrations } from './migrations/_run.js';
 import { hideGitValues, stripOcoFlags } from './utils/stripOcoFlags';
+import { restoreCursorOnExit } from './utils/terminal';
 
+restoreCursorOnExit();
 restrictGlobalConfigAccess();
 const config = getConfig();
 setupProxy(config.OCO_PROXY);

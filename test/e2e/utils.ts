@@ -71,6 +71,19 @@ export const runCli = async (
   return runProcess(process.execPath, [getCliPath(), ...args], options);
 };
 
+// Runs the CLI in a pseudo-terminal, where prompts and spinners hide the cursor.
+export const runCliInTerminal = async (
+  options: ProcessOptions
+): Promise<RenderResult> => {
+  const cli = `"${process.execPath}" "${getCliPath()}"`;
+  const args =
+    process.platform === 'darwin'
+      ? ['-q', '/dev/null', cli]
+      : ['-qec', `'stty cols 80 rows 24; exec ${cli}'`, '/dev/null'];
+
+  return runProcess('script', args, options);
+};
+
 export const runGit = async (
   args: string[],
   cwd: string,
