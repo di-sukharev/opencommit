@@ -164,6 +164,12 @@ describe('the model cache', () => {
     fetch.mockRestore();
   });
 
+  it('lists MiniMax-M4 without a cached model list', async () => {
+    const output = await runModels(undefined, false, 'minimax');
+    expect(output).toContain('MiniMax-M4');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('shows a list only for the URL that returned it', async () => {
     await runModels(apiUrl, true);
 
