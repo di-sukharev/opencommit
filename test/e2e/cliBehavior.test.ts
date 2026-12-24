@@ -14,6 +14,7 @@ import {
 } from 'fs';
 import { parse as iniParse } from 'ini';
 import { dirname, resolve } from 'path';
+import type { RenderResult } from 'cli-testing-library';
 import 'cli-testing-library/extend-expect';
 import {
   assertGitStatus,
@@ -28,11 +29,13 @@ import {
   prepareTempDir,
   remoteBranchExists,
   runCli,
+  runCliInTerminal,
   runGit,
   runProcess,
   seedMigrations,
   seedModelCache,
   startMockOpenAiServer,
+  wait,
   waitForExit,
   writeGlobalConfig,
   writeRepoFile
@@ -2192,4 +2195,98 @@ it.each([
   } finally {
     rmSync(homeDir, { force: true, recursive: true });
   }
+});
+
+describe('in a terminal', () => {
+  const HIDE_CURSOR = '\x1B[?25l';
+  const SHOW_CURSOR = '\x1B[?25h';
+
+  const runUntilRequest = async (
+    onRequest: (oco: RenderResult, pid: number) => void,
+    response: Parameters<typeof startMockOpenAiServer>[0] = 'unused',
+    responseDelayMs = 0
+  ): Promise<string> => {
+    const { gitDir, tempDir, cleanup } = await prepareEnvironment();
+    const server = await startMockOpenAiServer(response, { responseDelayMs });
+    const pidPath = resolve(tempDir, 'pid');
+    const preload = resolve(tempDir, 'preload.cjs');
+    writeFileSync(
+      preload,
+      `require('fs').writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));`
+    );
+
+    try {
+      await prepareRepo(
+        gitDir,
+        { 'index.ts': 'export {};\n' },
+        { stage: true }
+      );
+      const oco = await runCliInTerminal({
+        cwd: gitDir,
+        env: {
+          ...getMockOpenAiEnv(server.baseUrl),
+          NODE_OPTIONS: `--require ${JSON.stringify(preload)}`
+        }
+      });
+
+      try {
+        const deadline = Date.now() + 20_000;
+        while (!server.requestBodies.length) {
+          if (oco.hasExit() || Date.now() >= deadline) {
+            throw new Error('The CLI did not send a request.');
+          }
+          await wait(25);
+        }
+        onRequest(oco, Number(readFileSync(pidPath, 'utf8')));
+      } finally {
+        // Close the input pipe so cat can exit even if the CLI has stopped.
+        if (process.platform === 'darwin') oco.process.stdin.end();
+      }
+      await waitForExit(oco);
+
+      return oco.stdoutArr.map(({ contents }) => String(contents)).join('');
+    } finally {
+      await server.cleanup();
+      await cleanup();
+    }
+  };
+
+  const expectVisibleCursor = (output: string) => {
+    expect(output).toContain(HIDE_CURSOR);
+    expect(output.lastIndexOf(SHOW_CURSOR)).toBeGreaterThan(
+      output.lastIndexOf(HIDE_CURSOR)
+    );
+  };
+
+  it('shows the cursor again after Ctrl+C', async () => {
+    expectVisibleCursor(
+      await runUntilRequest(
+        (oco) => oco.process.stdin.write('\x03'),
+        'unused',
+        2_000
+      )
+    );
+  });
+
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+    'shows the cursor again after %s',
+    async (signal) => {
+      expectVisibleCursor(
+        await runUntilRequest(
+          (_, pid) => process.kill(pid, signal),
+          'unused',
+          2_000
+        )
+      );
+    }
+  );
+
+  it('shows the cursor again after an API failure', async () => {
+    expectVisibleCursor(
+      await runUntilRequest(
+        () => {},
+        () => ({ status: 400, body: { error: { message: 'too large' } } })
+      )
+    );
+  });
 });

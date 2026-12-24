@@ -21,6 +21,7 @@ import {
   gitAdd
 } from '../utils/git';
 import { buildGitPushArgs, GitPushOptions } from '../utils/gitPush';
+import { ignoreInterruptsDuring } from '../utils/terminal';
 import { addTicketReference } from '../utils/ticketReference';
 import { trytm } from '../utils/trytm';
 import { getConfig } from './config';
@@ -153,28 +154,25 @@ const createCommit = async (commitMessage: string, extraArgs: string[]) => {
 // lines that start with the comment character. Without the status, git adds no
 // help text, and the text that a hook appends stays in the message.
 const editAndCommit = async (commitMessage: string, extraArgs: string[]) => {
-  // Like git, ignore the interrupts that some editors send.
-  const ignoreInterrupt = () => {};
-  process.on('SIGINT', ignoreInterrupt);
-
   try {
-    await execa(
-      'git',
-      [
-        'commit',
-        '-m',
-        commitMessage,
-        '--edit',
-        '--cleanup=scissors',
-        '--no-status',
-        ...extraArgs.filter((arg) => arg !== '--no-edit')
-      ],
-      { stdio: 'inherit' }
+    // Like git, ignore the interrupts that some editors send.
+    await ignoreInterruptsDuring(() =>
+      execa(
+        'git',
+        [
+          'commit',
+          '-m',
+          commitMessage,
+          '--edit',
+          '--cleanup=scissors',
+          '--no-status',
+          ...extraArgs.filter((arg) => arg !== '--no-edit')
+        ],
+        { stdio: 'inherit' }
+      )
     );
   } catch (error) {
     exitWithGitError('Nothing was committed', error);
-  } finally {
-    process.off('SIGINT', ignoreInterrupt);
   }
 
   outro(`${chalk.green('✔')} Successfully committed`);
