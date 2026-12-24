@@ -2229,8 +2229,19 @@ describe('in a terminal', () => {
         }
       });
 
-      while (!server.requestBodies.length && !oco.hasExit()) await wait(25);
-      onRequest(oco, Number(readFileSync(pidPath, 'utf8')));
+      try {
+        const deadline = Date.now() + 20_000;
+        while (!server.requestBodies.length) {
+          if (oco.hasExit() || Date.now() >= deadline) {
+            throw new Error('The CLI did not send a request.');
+          }
+          await wait(25);
+        }
+        onRequest(oco, Number(readFileSync(pidPath, 'utf8')));
+      } finally {
+        // Close the input pipe so cat can exit even if the CLI has stopped.
+        if (process.platform === 'darwin') oco.process.stdin.end();
+      }
       await waitForExit(oco);
 
       return oco.stdoutArr.map(({ contents }) => String(contents)).join('');

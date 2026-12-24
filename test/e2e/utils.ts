@@ -75,13 +75,22 @@ export const runCli = async (
 export const runCliInTerminal = async (
   options: ProcessOptions
 ): Promise<RenderResult> => {
-  const cli = `"${process.execPath}" "${getCliPath()}"`;
-  const args =
-    process.platform === 'darwin'
-      ? ['-q', '/dev/null', cli]
-      : ['-qec', `'stty cols 80 rows 24; exec ${cli}'`, '/dev/null'];
-
-  return runProcess('script', args, options);
+  // cli-testing-library runs a shell. Keep paths out of the command string.
+  const cli = '"$TEST_NODE" "$TEST_CLI"';
+  const env = {
+    ...options.env,
+    TEST_NODE: process.execPath,
+    TEST_CLI: getCliPath()
+  };
+  // macOS script accepts a pipe as stdin, but Node passes a socket.
+  if (process.platform === 'darwin') {
+    return runProcess('cat | script', ['-q', '/dev/null', cli], {
+      ...options,
+      env
+    });
+  }
+  const args = ['-qec', `'stty cols 80 rows 24; exec ${cli}'`, '/dev/null'];
+  return runProcess('script', args, { ...options, env });
 };
 
 export const runGit = async (
@@ -516,7 +525,17 @@ export const startMockOpenAiServer = async (
                   requestIndex: requestBodies.length - 1
                 });
 
-          if (responseDelayMs > 0) await wait(responseDelayMs);
+          if (responseDelayMs > 0) {
+            // An interrupted CLI closes the connection before the delay ends.
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, responseDelayMs);
+              res.once('close', () => {
+                clearTimeout(timer);
+                resolve();
+              });
+            });
+            if (res.destroyed) return;
+          }
 
           res.writeHead(payload.status ?? 200, {
             'Content-Type': 'application/json',
