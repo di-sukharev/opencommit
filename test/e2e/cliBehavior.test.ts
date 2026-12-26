@@ -12,7 +12,9 @@ import {
   symlinkSync,
   writeFileSync
 } from 'fs';
+import { createServer } from 'http';
 import { parse as iniParse } from 'ini';
+import type { AddressInfo } from 'net';
 import { dirname, resolve } from 'path';
 import type { RenderResult } from 'cli-testing-library';
 import 'cli-testing-library/extend-expect';
@@ -2289,4 +2291,39 @@ describe('in a terminal', () => {
       )
     );
   });
+});
+
+it('cli flow exits with an error when Ollama does not reply', async () => {
+  const { gitDir, cleanup } = await prepareEnvironment();
+  const server = createServer(() => {
+    // Keeps the request open and never replies.
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+
+  try {
+    await prepareRepo(
+      gitDir,
+      { 'index.ts': 'console.log("Hello World");\n' },
+      { stage: true }
+    );
+
+    const oco = await runCli(['--yes'], {
+      cwd: gitDir,
+      env: {
+        OCO_AI_PROVIDER: 'ollama',
+        OCO_MODEL: 'mistral',
+        OCO_API_URL: `http://127.0.0.1:${port}`,
+        OCO_OLLAMA_TIMEOUT: '1',
+        OCO_GITPUSH: 'false'
+      }
+    });
+
+    expect(await waitForExit(oco, 10_000)).toBe(1);
+    expect(await oco.findByText(/OCO_OLLAMA_TIMEOUT/)).toBeInTheConsole();
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await cleanup();
+  }
 });

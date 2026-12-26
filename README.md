@@ -74,6 +74,12 @@ oco config set OCO_API_URL='http://192.168.1.10:11434'
 
 where 192.168.1.10 is example of endpoint URL, where you have ollama set up.
 
+OpenCommit stops waiting for a reply after 10 minutes. If your model needs more time, set a higher limit in seconds:
+
+```sh
+oco config set OCO_OLLAMA_TIMEOUT=1200
+```
+
 #### Troubleshooting Ollama IPv6/IPv4 Connection Fix
 
 If you encounter issues with Ollama, such as the error

@@ -1,3 +1,5 @@
+import { createServer, Server } from 'http';
+import { AddressInfo } from 'net';
 import { OllamaEngine } from '../../src/engine/ollama';
 
 describe('OllamaEngine', () => {
@@ -126,5 +128,61 @@ describe('OllamaEngine', () => {
     await expect(
       engine.generateCommitMessage([{ role: 'user', content: 'diff' }])
     ).resolves.toBe(expected);
+  });
+
+  describe('when the server does not reply', () => {
+    const messages = [{ role: 'user' as const, content: 'diff' }];
+    let server: Server;
+    let host: string;
+
+    beforeEach(async () => {
+      server = createServer(() => {
+        // Keeps the request open and never replies.
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve)
+      );
+      host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    it('stops at the configured timeout and names the server', async () => {
+      const engine = new OllamaEngine({
+        model: 'mistral',
+        baseURL: `http://user:secret@${host}`,
+        ollamaTimeout: 1
+      });
+
+      const error = await engine
+        .generateCommitMessage(messages)
+        .catch((error) => error);
+
+      expect(error.message).toContain(`http://${host} `);
+      expect(error.message).toContain('OCO_OLLAMA_TIMEOUT');
+      expect(error.message).not.toContain('secret');
+    });
+
+    it('names the server when the connection fails', async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      const engine = new OllamaEngine({
+        model: 'mistral',
+        baseURL: `http://${host}`
+      });
+
+      await expect(engine.generateCommitMessage(messages)).rejects.toThrow(
+        `http://${host} (connect ECONNREFUSED`
+      );
+    });
+
+    it('has a timeout by default', () => {
+      const engine = new OllamaEngine({ model: 'mistral' });
+
+      expect(engine.client.defaults.timeout).toBe(600_000);
+    });
   });
 });
