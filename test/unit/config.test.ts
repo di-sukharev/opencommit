@@ -814,7 +814,8 @@ describe('config', () => {
           [CONFIG_KEYS.OCO_ONE_LINE_COMMIT, 'false'],
           [CONFIG_KEYS.OCO_REASONING, 'true'],
           [CONFIG_KEYS.OCO_REASONING_MAX_TOKENS, '1024'],
-          [CONFIG_KEYS.OCO_OLLAMA_THINK, 'false']
+          [CONFIG_KEYS.OCO_OLLAMA_THINK, 'false'],
+          [CONFIG_KEYS.OCO_OLLAMA_TIMEOUT, '1200']
         ],
         globalConfigFile.filePath
       );
@@ -832,6 +833,7 @@ describe('config', () => {
       expect(config.OCO_REASONING).toEqual(true);
       expect(config.OCO_REASONING_MAX_TOKENS).toEqual(1024);
       expect(config.OCO_OLLAMA_THINK).toEqual(false);
+      expect(config.OCO_OLLAMA_TIMEOUT).toEqual(1200);
     });
 
     it('should throw an error for unsupported config keys', async () => {
