@@ -17,14 +17,17 @@ import {
   getHeadCommitFiles,
   getHeadCommitMessage,
   getMockOpenAiEnv,
+  getRemoteBranchHeadSubject,
   prepareEnvironment,
   prepareRepo,
   remoteBranchExists,
   runCli,
+  runCliInTerminal,
   runGit,
   runProcess,
   seedMigrations,
   startMockOpenAiServer,
+  wait,
   waitForExit,
   writeGlobalConfig,
   writeRepoFile
@@ -86,6 +89,7 @@ const writeHook = (hooksDir: string, name: string, script: string) => {
   const hookPath = resolve(hooksDir, name);
   writeFileSync(hookPath, `#!/bin/sh\n${script}\n`);
   chmodSync(hookPath, 0o755);
+  return hookPath;
 };
 
 const writeGitHook = (gitDir: string, name: string, script: string) =>
@@ -303,6 +307,148 @@ describe('errors', () => {
     expect(oco.getStdallStr()).toContain('OCO_TOKENS_MAX_OUTPUT');
     expect(oco.getStdallStr()).not.toMatch(/credits/i);
     expect(server.requestBodies).toHaveLength(0);
+  });
+});
+
+describe('in a terminal', () => {
+  // Like pinentry and ssh, asks in the terminal and not on stdin. Fails at once
+  // in the raw mode of a spinner, where the Enter key does not end a line.
+  const ASK_FOR_PIN = `
+printf 'PIN: ' > /dev/tty
+stty -a < /dev/tty | grep -q -e -icanon && exit 1
+read -r pin < /dev/tty
+[ "$pin" = 1234 ] || exit 1`;
+
+  // The input must end, or cat keeps running on macOS.
+  const typeLastInput = async (oco: Cli, prompt: string, input: string) => {
+    await oco.findByText(prompt);
+    oco.process.stdin.end(input);
+  };
+
+  // When the input ends, script on macOS drops the keys that nobody has read.
+  const typePin = async (oco: Cli, textAfterIt: string) => {
+    await oco.findByText('PIN:');
+    oco.process.stdin.write('1234\r');
+    await oco.findByText(textAfterIt);
+    oco.process.stdin.end();
+  };
+
+  it.each([
+    ['openpgp', "echo signature; echo '[GNUPG:] SIG_CREATED ' >&2"],
+    // Git gives its stdin to ssh-keygen, which wants a terminal there.
+    ['ssh', '[ -t 0 ] || exit 1; for file; do :; done; echo sign > "$file.sig"']
+  ])(
+    'signs the commit with a PIN from the terminal, gpg.format=%s',
+    async (format, sign) => {
+      const { gitDir, tempDir, env } = await prepare();
+      await stageGreeting(gitDir);
+      const program = writeHook(tempDir, 'sign', `${ASK_FOR_PIN}\n${sign}`);
+      await runGit(['config', 'commit.gpgSign', 'true'], gitDir);
+      await runGit(['config', 'user.signingKey', 'test'], gitDir);
+      await runGit(['config', 'gpg.format', format], gitDir);
+      await runGit(['config', `gpg.${format}.program`, program], gitDir);
+
+      const oco = await runCliInTerminal({ cwd: gitDir, env });
+      await confirmMessage(oco);
+      await typePin(oco, 'Successfully committed');
+
+      expect(await waitForExit(oco)).toBe(0);
+      await assertHeadCommit(gitDir, MESSAGE);
+    }
+  );
+
+  it('pushes over SSH with a PIN from the terminal', async () => {
+    const { gitDir, tempDir, remoteDir, env } = await prepare({ remotes: 1 });
+    await stageGreeting(gitDir);
+    await runGit(
+      ['remote', 'set-url', 'origin', `ssh://localhost${remoteDir}`],
+      gitDir
+    );
+    // The arguments are the host and the command to run there.
+    const ssh = writeHook(tempDir, 'ssh', `${ASK_FOR_PIN}\neval "$2"`);
+
+    const oco = await runCliInTerminal({
+      cwd: gitDir,
+      env: {
+        ...env,
+        OCO_GITPUSH: 'true',
+        GIT_SSH: ssh,
+        GIT_SSH_VARIANT: 'simple'
+      }
+    });
+    await confirmMessage(oco);
+    await oco.findByText('Do you want to run `git push`?');
+    oco.userEvent.keyboard('[Enter]');
+    await typePin(oco, 'Successfully pushed all commits');
+
+    expect(await waitForExit(oco)).toBe(0);
+    expect(
+      await getRemoteBranchHeadSubject(
+        remoteDir!,
+        await getCurrentBranchName(gitDir)
+      )
+    ).toBe(MESSAGE);
+  });
+
+  it('does not push because of a key typed during the commit', async () => {
+    const { gitDir, remoteDir, env } = await prepare({ remotes: 1 });
+    await stageGreeting(gitDir);
+    writeGitHook(gitDir, 'pre-commit', 'echo Checking > /dev/tty; sleep 1');
+
+    const oco = await runCliInTerminal({
+      cwd: gitDir,
+      env: { ...env, OCO_GITPUSH: 'true' }
+    });
+    await confirmMessage(oco);
+    await oco.findByText('Checking');
+    oco.userEvent.keyboard('y');
+    await typeLastInput(oco, 'Do you want to run `git push`?', 'n');
+
+    expect(await waitForExit(oco)).toBe(0);
+    await assertHeadCommit(gitDir, MESSAGE);
+    expect(
+      await remoteBranchExists(remoteDir!, await getCurrentBranchName(gitDir))
+    ).toBe(false);
+  });
+
+  it('waits until a hook stops after Ctrl+C', async () => {
+    const { gitDir, env } = await prepare();
+    await stageGreeting(gitDir);
+    writeGitHook(
+      gitDir,
+      'pre-commit',
+      `
+trap 'sleep 1; echo Restoring; touch restored; exit 1' INT
+echo Checking > /dev/tty
+for i in 1 2 3 4 5 6 7 8 9; do sleep 1; done`
+    );
+
+    const oco = await runCliInTerminal({ cwd: gitDir, env });
+    await confirmMessage(oco);
+    await typeLastInput(oco, 'Checking', '\x03');
+
+    expect(await waitForExit(oco)).toBe(1);
+    expect(existsSync(resolve(gitDir, 'restored'))).toBe(true);
+    await assertGitStatus(gitDir, 'A  index.ts');
+  });
+
+  it('does not wait for a hook after a second Ctrl+C', async () => {
+    const { gitDir, env } = await prepare();
+    await stageGreeting(gitDir);
+    writeGitHook(
+      gitDir,
+      'pre-commit',
+      "trap '' INT; echo Checking > /dev/tty; sleep 15"
+    );
+
+    const oco = await runCliInTerminal({ cwd: gitDir, env });
+    await confirmMessage(oco);
+    await oco.findByText('Checking');
+    oco.process.stdin.write('\x03');
+    await wait(1_000);
+    oco.process.stdin.end('\x03');
+
+    expect(await waitForExit(oco, 10_000)).not.toBe(1);
   });
 });
 

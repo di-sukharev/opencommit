@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'timers/promises';
+
 const SHOW_CURSOR = '\x1B[?25h';
 const EXIT_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
@@ -19,17 +21,37 @@ export const restoreCursorOnExit = () => {
   for (const signal of EXIT_SIGNALS) process.on(signal, exitOnSignal);
 };
 
+// With `onlyFirst`, the second interrupt ends the process again.
 export const ignoreInterruptsDuring = async <T>(
-  run: () => Promise<T>
+  run: () => Promise<T>,
+  { onlyFirst = false } = {}
 ): Promise<T> => {
-  const ignoreInterrupt = () => {};
+  const stopIgnoring = () => {
+    process.off('SIGINT', exitOnSignal);
+    process.on('SIGINT', exitOnSignal);
+    process.off('SIGINT', ignoreInterrupt);
+  };
+  const ignoreInterrupt = () => {
+    if (onlyFirst) stopIgnoring();
+  };
   process.on('SIGINT', ignoreInterrupt);
   process.off('SIGINT', exitOnSignal);
 
   try {
     return await run();
   } finally {
-    process.on('SIGINT', exitOnSignal);
-    process.off('SIGINT', ignoreInterrupt);
+    stopIgnoring();
   }
+};
+
+// Keys typed while a command ran would answer the next prompt. That prompt
+// turns the raw mode off again.
+export const dropTypedKeys = async () => {
+  const { stdin } = process;
+  if (!stdin.isTTY) return;
+
+  stdin.setRawMode(true);
+  stdin.resume();
+  await sleep(50);
+  stdin.pause();
 };

@@ -26,6 +26,16 @@ To get started, follow these steps:
 3. Run the project with `npm run dev`.
 4. See [issues](https://github.com/di-sukharev/opencommit/issues) or [TODO.md](TODO.md) to help the project.
 
+## Check commit signing by hand
+
+The end-to-end tests use a fake `gpg`. If you change how OpenCommit runs `git commit`, also try the dialog of `pinentry-curses`. You need a GPG key with a passphrase or a PIN, and `user.signingKey` set to that key.
+
+1. Put `pinentry-program` and the path of `pinentry-curses` in `~/.gnupg/gpg-agent.conf`.
+2. Run `export GPG_TTY=$(tty)` and `gpgconf --kill gpg-agent`. GPG then asks for the passphrase again.
+3. Run `npm run build`.
+4. In a test repository, run `git config commit.gpgSign true`, stage a file, run `node <your clone>/out/cli.cjs` and confirm the message.
+5. Type the passphrase. The dialog must stay intact. `git log -1 --show-signature` must show a good signature.
+
 ## Commit message guidelines
 
 Use the library to generate commits, stage the files and run `npm run dev` :)
