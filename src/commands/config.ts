@@ -50,7 +50,8 @@ export enum CONFIG_KEYS {
   OCO_HOOK_AUTO_UNCOMMENT = 'OCO_HOOK_AUTO_UNCOMMENT',
   OCO_REASONING_MAX_TOKENS = 'OCO_REASONING_MAX_TOKENS',
   OCO_REASONING = 'OCO_REASONING',
-  OCO_OLLAMA_THINK = 'OCO_OLLAMA_THINK'
+  OCO_OLLAMA_THINK = 'OCO_OLLAMA_THINK',
+  OCO_OLLAMA_TIMEOUT = 'OCO_OLLAMA_TIMEOUT'
 }
 
 export enum CONFIG_MODES {
@@ -518,6 +519,17 @@ const parsePositiveInteger = (value: unknown): number | undefined => {
   return Number.isSafeInteger(parsedValue) ? parsedValue : undefined;
 };
 
+// Node timers accept at most 2^31 - 1 milliseconds.
+const MAX_OLLAMA_TIMEOUT = Math.floor(0x7fffffff / 1000);
+export const OLLAMA_TIMEOUT_RANGE = `an integer from 1 to ${MAX_OLLAMA_TIMEOUT} seconds`;
+
+export function parseOllamaTimeout(value: unknown): number | undefined {
+  const seconds = parsePositiveInteger(value);
+  return seconds !== undefined && seconds <= MAX_OLLAMA_TIMEOUT
+    ? seconds
+    : undefined;
+}
+
 export const configValidators = {
   [CONFIG_KEYS.OCO_API_KEY](value: any, config: any = {}) {
     if (config.OCO_AI_PROVIDER !== 'openai') return value;
@@ -792,6 +804,16 @@ export const configValidators = {
       'Must be true or false'
     );
     return value;
+  },
+
+  [CONFIG_KEYS.OCO_OLLAMA_TIMEOUT](value: unknown) {
+    const parsedValue = parseOllamaTimeout(value);
+    validateConfig(
+      CONFIG_KEYS.OCO_OLLAMA_TIMEOUT,
+      parsedValue !== undefined,
+      `Must be ${OLLAMA_TIMEOUT_RANGE}`
+    );
+    return parsedValue!;
   }
 };
 
@@ -850,6 +872,7 @@ export type ConfigType = {
   [CONFIG_KEYS.OCO_REASONING]?: boolean;
   [CONFIG_KEYS.OCO_REASONING_MAX_TOKENS]?: number;
   [CONFIG_KEYS.OCO_OLLAMA_THINK]?: boolean;
+  [CONFIG_KEYS.OCO_OLLAMA_TIMEOUT]?: number;
 };
 
 export const defaultConfigPath = pathJoin(homedir(), '.opencommit');
@@ -967,6 +990,7 @@ const getEnvConfig = (env: NodeJS.ProcessEnv) => {
     OCO_REASONING_MAX_TOKENS: parseConfigVarValue(env.OCO_REASONING_MAX_TOKENS),
     OCO_REASONING: parseConfigVarValue(env.OCO_REASONING),
     OCO_OLLAMA_THINK: parseConfigVarValue(env.OCO_OLLAMA_THINK),
+    OCO_OLLAMA_TIMEOUT: parseConfigVarValue(env.OCO_OLLAMA_TIMEOUT),
 
     OCO_GITPUSH: parseConfigVarValue(env.OCO_GITPUSH), // todo: deprecate
     OCO_HOOK_AUTO_UNCOMMENT:
@@ -1403,6 +1427,11 @@ function getConfigKeyDetails(key) {
         description:
           'Max completion token budget for reasoning models, including hidden reasoning tokens',
         values: ['Any positive integer']
+      };
+    case CONFIG_KEYS.OCO_OLLAMA_TIMEOUT:
+      return {
+        description: 'Limit for one Ollama request, in seconds (default: 600)',
+        values: [OLLAMA_TIMEOUT_RANGE]
       };
     default:
       return {

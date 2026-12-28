@@ -34,6 +34,7 @@ export interface OpenCommitConfig {
   OCO_REASONING?: boolean;
   OCO_REASONING_MAX_TOKENS?: number;
   OCO_OLLAMA_THINK?: boolean;
+  OCO_OLLAMA_TIMEOUT?: number;
 }
 
 export interface GenerateCommitMessageOptions {

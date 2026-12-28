@@ -1,12 +1,18 @@
+import { createServer, Server } from 'http';
+import { AddressInfo } from 'net';
 import { OllamaEngine } from '../../src/engine/ollama';
 
 describe('OllamaEngine', () => {
+  const config = {
+    apiKey: 'ollama',
+    model: 'qwen2.5-coder',
+    maxTokensOutput: 500,
+    maxTokensInput: 4096
+  };
+
   it('sends think=false when configured', async () => {
     const engine = new OllamaEngine({
-      apiKey: 'ollama',
-      model: 'qwen3.5:2b',
-      maxTokensOutput: 500,
-      maxTokensInput: 4096,
+      ...config,
       ollamaThink: false
     });
 
@@ -28,17 +34,13 @@ describe('OllamaEngine', () => {
       'http://localhost:11434/api/chat',
       expect.objectContaining({
         think: false
-      })
+      }),
+      { signal: expect.any(AbortSignal) }
     );
   });
 
   it('omits think when not configured', async () => {
-    const engine = new OllamaEngine({
-      apiKey: 'ollama',
-      model: 'qwen3.5:2b',
-      maxTokensOutput: 500,
-      maxTokensInput: 4096
-    });
+    const engine = new OllamaEngine(config);
 
     const post = jest.fn().mockResolvedValue({
       data: {
@@ -58,7 +60,8 @@ describe('OllamaEngine', () => {
       'http://localhost:11434/api/chat',
       expect.not.objectContaining({
         think: expect.anything()
-      })
+      }),
+      { signal: expect.any(AbortSignal) }
     );
   });
 
@@ -118,7 +121,7 @@ describe('OllamaEngine', () => {
     ['an empty reply', '', ''],
     ['a reply without content', undefined, undefined]
   ])('handles %s', async (_, content, expected) => {
-    const engine = new OllamaEngine({ model: 'qwen2.5-coder' });
+    const engine = new OllamaEngine(config);
     engine.client = {
       post: jest.fn().mockResolvedValue({ data: { message: { content } } })
     } as any;
@@ -126,5 +129,84 @@ describe('OllamaEngine', () => {
     await expect(
       engine.generateCommitMessage([{ role: 'user', content: 'diff' }])
     ).resolves.toBe(expected);
+  });
+
+  describe('request timeouts and connection failures', () => {
+    const messages = [{ role: 'user' as const, content: 'diff' }];
+    let server: Server;
+    let host: string;
+
+    beforeEach(async () => {
+      server = createServer(() => {
+        // Keeps the request open and never replies.
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve)
+      );
+      host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    it('stops at the configured timeout and names the server', async () => {
+      const engine = new OllamaEngine({
+        ...config,
+        baseURL: `http://user:secret@${host}`,
+        ollamaTimeout: 1
+      });
+
+      const error = await engine
+        .generateCommitMessage(messages)
+        .catch((error) => error);
+
+      expect(error.message).toContain(`http://${host} `);
+      expect(error.message).toContain('OCO_OLLAMA_TIMEOUT');
+      expect(error.message).not.toContain('secret');
+    });
+
+    it('limits the whole request even when the server keeps sending data', async () => {
+      server.once('request', (_, response) => {
+        response.write(' ');
+        const interval = setInterval(() => response.write(' '), 100);
+        const finish = setTimeout(() => {
+          response.end(JSON.stringify({ message: { content: 'fix: late' } }));
+        }, 2000);
+        response.on('close', () => {
+          clearInterval(interval);
+          clearTimeout(finish);
+        });
+      });
+      const engine = new OllamaEngine({
+        ...config,
+        baseURL: `http://${host}`,
+        ollamaTimeout: 1
+      });
+
+      await expect(engine.generateCommitMessage(messages)).rejects.toThrow(
+        'OCO_OLLAMA_TIMEOUT'
+      );
+    });
+
+    it('names the server when the connection fails', async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      const engine = new OllamaEngine({
+        ...config,
+        baseURL: `http://${host}`
+      });
+
+      await expect(engine.generateCommitMessage(messages)).rejects.toThrow(
+        `http://${host} (connect ECONNREFUSED`
+      );
+    });
+
+    it('has a timeout by default', () => {
+      const engine = new OllamaEngine(config);
+
+      expect(engine.config.ollamaTimeout).toBe(600);
+    });
   });
 });
