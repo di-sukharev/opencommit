@@ -172,6 +172,23 @@ describe('generateCommitMessage', () => {
     Object.assign(process.env, originalEnv);
   });
 
+  it.each([0, -1, 0.5, 2_147_484])(
+    'rejects an invalid Ollama timeout of %s seconds before sending the diff',
+    async (timeout) => {
+      respond = () => PROVIDER_RESPONSES.ollama;
+      await expect(
+        generateCommitMessage(DIFF, {
+          config: {
+            OCO_AI_PROVIDER: 'ollama',
+            OCO_API_URL: apiUrl,
+            OCO_OLLAMA_TIMEOUT: timeout
+          }
+        })
+      ).rejects.toThrow('OCO_OLLAMA_TIMEOUT');
+      expect(connections).toBe(0);
+    }
+  );
+
   it('generates a message with the given config', async () => {
     const message = await generateCommitMessage(DIFF, {
       config: {

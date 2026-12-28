@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { OpenAI } from 'openai';
+import { OLLAMA_TIMEOUT_RANGE, parseOllamaTimeout } from '../commands/config';
 import { normalizeEngineError } from '../utils/engineErrorHandler';
 import { getAxiosProxyOptions } from '../utils/proxy';
 import { removeContentTags } from '../utils/removeContentTags';
@@ -39,21 +40,23 @@ const getPrintableUrl = (url: string): string => {
     const { origin, pathname } = new URL(url);
     return `${origin}${pathname.replace(/\/$/, '')}`;
   } catch {
-    return url;
+    return 'the configured URL';
   }
 };
 
 export class OllamaEngine implements AiEngine {
-  config: OllamaConfig;
+  config: OllamaConfig & { ollamaTimeout: number };
   client: AxiosInstance;
   private baseUrl: string;
 
-  constructor(config) {
-    this.config = config;
-
+  constructor(config: OllamaConfig) {
+    const { ollamaTimeout = DEFAULT_OLLAMA_TIMEOUT_SECONDS } = config;
+    const seconds = parseOllamaTimeout(ollamaTimeout);
+    if (seconds === undefined) {
+      throw new Error(`OCO_OLLAMA_TIMEOUT must be ${OLLAMA_TIMEOUT_RANGE}.`);
+    }
+    this.config = { ...config, ollamaTimeout: seconds };
     this.baseUrl = config.baseURL || DEFAULT_OLLAMA_URL;
-    const timeoutSeconds =
-      config.ollamaTimeout ?? DEFAULT_OLLAMA_TIMEOUT_SECONDS;
 
     // Custom headers take precedence over the base headers and the API key.
     const headers = {
@@ -64,8 +67,6 @@ export class OllamaEngine implements AiEngine {
 
     this.client = axios.create({
       headers,
-      timeout: timeoutSeconds * 1000,
-      timeoutErrorMessage: `no reply within ${timeoutSeconds} seconds, increase OCO_OLLAMA_TIMEOUT if the model needs more time`,
       ...getAxiosProxyOptions(config.proxy)
     });
   }
@@ -82,16 +83,25 @@ export class OllamaEngine implements AiEngine {
     if (typeof this.config.ollamaThink === 'boolean') {
       params.think = this.config.ollamaThink;
     }
+    // A socket timeout resets on each chunk. Bound the entire request instead.
+    const seconds = this.config.ollamaTimeout;
+    const signal = AbortSignal.timeout(seconds * 1000);
     try {
       const response = await this.client.post(
         `${this.baseUrl}${OLLAMA_CHAT_PATH}`,
-        params
+        params,
+        { signal }
       );
 
       const { message } = response.data;
       const content = removeContentTags(message?.content, 'think');
       return content && unwrapJsonReply(content);
     } catch (error) {
+      if (signal.aborted) {
+        throw new Error(
+          `Ollama at ${getPrintableUrl(this.baseUrl)} did not finish within ${seconds}s. Increase OCO_OLLAMA_TIMEOUT if the model needs more time.`
+        );
+      }
       if (axios.isAxiosError(error) && !error.response) {
         throw new Error(
           `Could not get a reply from Ollama at ${getPrintableUrl(this.baseUrl)} (${error.message || error.code}). Check that the server is running and that OCO_API_URL is correct.`

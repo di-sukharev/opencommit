@@ -519,6 +519,17 @@ const parsePositiveInteger = (value: unknown): number | undefined => {
   return Number.isSafeInteger(parsedValue) ? parsedValue : undefined;
 };
 
+// Node timers accept at most 2^31 - 1 milliseconds.
+const MAX_OLLAMA_TIMEOUT = Math.floor(0x7fffffff / 1000);
+export const OLLAMA_TIMEOUT_RANGE = `an integer from 1 to ${MAX_OLLAMA_TIMEOUT} seconds`;
+
+export function parseOllamaTimeout(value: unknown): number | undefined {
+  const seconds = parsePositiveInteger(value);
+  return seconds !== undefined && seconds <= MAX_OLLAMA_TIMEOUT
+    ? seconds
+    : undefined;
+}
+
 export const configValidators = {
   [CONFIG_KEYS.OCO_API_KEY](value: any, config: any = {}) {
     if (config.OCO_AI_PROVIDER !== 'openai') return value;
@@ -795,12 +806,12 @@ export const configValidators = {
     return value;
   },
 
-  [CONFIG_KEYS.OCO_OLLAMA_TIMEOUT](value: any) {
-    const parsedValue = parsePositiveInteger(value);
+  [CONFIG_KEYS.OCO_OLLAMA_TIMEOUT](value: unknown) {
+    const parsedValue = parseOllamaTimeout(value);
     validateConfig(
       CONFIG_KEYS.OCO_OLLAMA_TIMEOUT,
       parsedValue !== undefined,
-      'Must be a positive integer'
+      `Must be ${OLLAMA_TIMEOUT_RANGE}`
     );
     return parsedValue!;
   }
@@ -1420,7 +1431,7 @@ function getConfigKeyDetails(key) {
     case CONFIG_KEYS.OCO_OLLAMA_TIMEOUT:
       return {
         description: 'Limit for one Ollama request, in seconds (default: 600)',
-        values: ['Any positive integer']
+        values: [OLLAMA_TIMEOUT_RANGE]
       };
     default:
       return {
