@@ -223,6 +223,9 @@ export const generateCommitMessageWithConfig = async (
     );
 
     commitMessage = await getEngine(config).generateCommitMessage(messages);
+    if (config.OCO_ONE_LINE_COMMIT && !config.OCO_DESCRIPTION) {
+      commitMessage = commitMessage?.trimStart().split('\n', 1)[0].trimEnd();
+    }
   }
 
   commitMessage = removeControlCharacters(commitMessage ?? '');

@@ -216,6 +216,30 @@ describe('generateCommitMessage', () => {
     expect(body.messages.at(-1)).toEqual({ role: 'user', content: DIFF });
   });
 
+  it.each([
+    [true, false, 'fix(server): rename port'],
+    [false, false, 'fix(server): rename port\n\nUse a consistent name.'],
+    [true, true, 'fix(server): rename port\n\nUse a consistent name.']
+  ])(
+    'formats one response with one-line mode=%s and description=%s',
+    async (oneLine, description, expected) => {
+      respond = () =>
+        completion('fix(server): rename port\n\nUse a consistent name.');
+
+      const message = await generateCommitMessage(DIFF, {
+        config: {
+          OCO_API_KEY: 'library-key',
+          OCO_API_URL: apiUrl,
+          OCO_ONE_LINE_COMMIT: oneLine,
+          OCO_DESCRIPTION: description
+        }
+      });
+
+      expect(requests).toHaveLength(1);
+      expect(message).toBe(expected);
+    }
+  );
+
   it('generates a message for a diff with special tokens', async () => {
     const diff = DIFF.replace('7799', "'<|endoftext|><|fim_prefix|>'");
 
