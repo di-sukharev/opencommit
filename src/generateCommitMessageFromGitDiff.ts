@@ -150,10 +150,13 @@ const removeControlCharacters = (message: string): string =>
  */
 export const generateCommitMessageWithConfig = async (
   diff: string,
-  config: ConfigType,
+  settings: ConfigType,
   fullGitMojiSpec: boolean = false,
   context: string = ''
 ): Promise<string> => {
+  const config = settings.OCO_ONE_LINE_COMMIT
+    ? { ...settings, OCO_DESCRIPTION: false }
+    : settings;
   const INIT_MESSAGES_PROMPT = await getMainCommitPrompt(
     fullGitMojiSpec,
     context,
@@ -188,7 +191,7 @@ export const generateCommitMessageWithConfig = async (
     INIT_MESSAGES_PROMPT_LENGTH -
     maxOutputTokens;
 
-  let commitMessage: CommitMessage;
+  let replies: CommitMessage[];
 
   if ((await tokenCountAsync(diff)) >= MAX_REQUEST_TOKENS) {
     const commitMessageTasks = await getCommitMessageTasksFromFileDiffs(
@@ -199,21 +202,10 @@ export const generateCommitMessageWithConfig = async (
       config
     );
 
-    // A chunk without a message adds nothing to the combined message.
-    const commitMessages = (
-      await runTasksWithConcurrency(
-        commitMessageTasks,
-        MAX_CONCURRENT_GENERATIONS
-      )
-    ).filter((message): message is string => Boolean(message));
-
-    // Keep one-line mode intact when a large diff is split into multiple
-    // requests by combining the subject from each generated message.
-    commitMessage = config.OCO_ONE_LINE_COMMIT
-      ? commitMessages
-          .map((message) => message.split('\n')[0].trim())
-          .join('; ')
-      : commitMessages.join('\n\n');
+    replies = await runTasksWithConcurrency(
+      commitMessageTasks,
+      MAX_CONCURRENT_GENERATIONS
+    );
   } else {
     const messages = await generateCommitMessageChatCompletionPrompt(
       diff,
@@ -222,13 +214,23 @@ export const generateCommitMessageWithConfig = async (
       config
     );
 
-    commitMessage = await getEngine(config).generateCommitMessage(messages);
-    if (config.OCO_ONE_LINE_COMMIT && !config.OCO_DESCRIPTION) {
-      commitMessage = commitMessage?.trimStart().split('\n', 1)[0].trimEnd();
-    }
+    replies = [await getEngine(config).generateCommitMessage(messages)];
   }
 
-  commitMessage = removeControlCharacters(commitMessage ?? '');
+  const messages = replies.filter((reply): reply is string => Boolean(reply));
+  const commitMessage = removeControlCharacters(
+    config.OCO_ONE_LINE_COMMIT
+      ? messages
+          .map((message) =>
+            message
+              .trimStart()
+              .split(/[\r\n]/, 1)[0]
+              .trimEnd()
+          )
+          .filter(Boolean)
+          .join('; ')
+      : messages.join('\n\n')
+  );
   if (!commitMessage)
     throw new Error(GenerateCommitMessageErrorEnum.emptyMessage);
 

@@ -162,7 +162,7 @@ OCO_DESCRIPTION=<postface a message with ~3 sentences description of the changes
 OCO_EMOJI=<boolean, add GitMoji>
 OCO_EMOJI_POSITION_BEFORE_DESCRIPTION=<boolean, place GitMoji immediately before the commit subject; default: false>
 OCO_EMOJI_FULL_SPEC=<boolean, use the full GitMoji specification, same as the --fgm flag; default: false>
-OCO_ONE_LINE_COMMIT=<one line commit message, default: false>
+OCO_ONE_LINE_COMMIT=<keep only the subject even when OCO_DESCRIPTION=true, default: false>
 OCO_OMIT_SCOPE=<boolean, omit the scope from the message; default: false>
 OCO_TICKET_FROM_BRANCH=<boolean, reference the ticket ID from the branch name in the message; default: false>
 ```
