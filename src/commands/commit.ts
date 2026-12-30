@@ -2,6 +2,7 @@ import {
   confirm,
   intro,
   isCancel,
+  log,
   multiselect,
   outro,
   select,
@@ -21,7 +22,7 @@ import {
   gitAdd
 } from '../utils/git';
 import { buildGitPushArgs, GitPushOptions } from '../utils/gitPush';
-import { ignoreInterruptsDuring } from '../utils/terminal';
+import { dropTypedKeys, ignoreInterruptsDuring } from '../utils/terminal';
 import { addTicketReference } from '../utils/ticketReference';
 import { trytm } from '../utils/trytm';
 import { getConfig } from './config';
@@ -47,14 +48,26 @@ const hasUpstreamBranch = async (): Promise<boolean> => {
   }
 };
 
+// Git can ask for a PIN or a passphrase in the terminal. A spinner takes the
+// typed keys and draws over the question, so do not show one while git runs.
+const runGitInTerminal = (args: string[]) => {
+  // On Windows, a stopped spinner leaves the raw mode on, which blocks Ctrl+C.
+  if (process.stdin.isRaw) process.stdin.setRawMode(false);
+
+  // Ctrl+C also interrupts git. Wait while git and its hooks clean up, until the
+  // user presses Ctrl+C again.
+  return ignoreInterruptsDuring(
+    () => execa('git', args, { stdin: 'inherit', all: true }),
+    { onlyFirst: true }
+  );
+};
+
 const runGitPush = async (options: GitPushOptions) => {
   const upstreamBranch = (await hasUpstreamBranch())
     ? null
     : await getCurrentBranch();
 
-  return await execa('git', buildGitPushArgs(options, upstreamBranch), {
-    all: true
-  });
+  return await runGitInTerminal(buildGitPushArgs(options, upstreamBranch));
 };
 
 const displayPushUrl = (stderr: string) => {
@@ -70,20 +83,19 @@ const exitWithGitError = (summary: string, error: unknown): never => {
 };
 
 const pushToRemote = async (remote: string, verbose: boolean) => {
-  const pushSpinner = spinner();
-  pushSpinner.start(`Running 'git push ${remote}'`);
+  log.step(`Running 'git push ${remote}'`);
 
   try {
     const { stdout, stderr } = await runGitPush({ remote, verbose });
 
-    pushSpinner.stop(
+    log.step(
       `${chalk.green('✔')} Successfully pushed all commits to ${remote}`
     );
 
     if (stdout) outro(stdout);
     displayPushUrl(stderr);
   } catch (error) {
-    pushSpinner.stop(`${chalk.red('✖')} Failed to push to ${remote}`);
+    log.step(`${chalk.red('✖')} Failed to push to ${remote}`);
     throw error;
   }
 };
@@ -104,6 +116,8 @@ const offerPush = async () => {
     outro('The commit was not pushed, because there is no remote');
     return;
   }
+
+  await dropTypedKeys();
 
   if (remotes.length === 1) {
     const isPushConfirmedByUser = await confirm({
@@ -132,20 +146,20 @@ const offerPush = async () => {
 };
 
 const createCommit = async (commitMessage: string, extraArgs: string[]) => {
-  const committingChangesSpinner = spinner();
-  committingChangesSpinner.start('Committing the changes');
+  log.step('Committing the changes');
 
   try {
-    const { stdout } = await execa(
-      'git',
-      ['commit', '-m', commitMessage, ...extraArgs],
-      { all: true }
-    );
-    committingChangesSpinner.stop(`${chalk.green('✔')} Successfully committed`);
+    const { stdout } = await runGitInTerminal([
+      'commit',
+      '-m',
+      commitMessage,
+      ...extraArgs
+    ]);
+    log.step(`${chalk.green('✔')} Successfully committed`);
 
     outro(stdout);
   } catch (error) {
-    committingChangesSpinner.stop(`${chalk.red('✖')} Failed to commit`);
+    log.step(`${chalk.red('✖')} Failed to commit`);
     exitWithGitError('git commit failed', error);
   }
 };

@@ -76,7 +76,8 @@ export const runCliInTerminal = async (
   options: ProcessOptions
 ): Promise<RenderResult> => {
   // cli-testing-library runs a shell. Keep paths out of the command string.
-  const cli = '"$TEST_NODE" "$TEST_CLI"';
+  // In a terminal without a size, prompts wrap after each character.
+  const cli = `'stty cols 80 rows 24; exec "$TEST_NODE" "$TEST_CLI"'`;
   const env = {
     ...options.env,
     TEST_NODE: process.execPath,
@@ -84,13 +85,12 @@ export const runCliInTerminal = async (
   };
   // macOS script accepts a pipe as stdin, but Node passes a socket.
   if (process.platform === 'darwin') {
-    return runProcess('cat | script', ['-q', '/dev/null', cli], {
+    return runProcess('cat | script', ['-q', '/dev/null', 'sh', '-c', cli], {
       ...options,
       env
     });
   }
-  const args = ['-qec', `'stty cols 80 rows 24; exec ${cli}'`, '/dev/null'];
-  return runProcess('script', args, { ...options, env });
+  return runProcess('script', ['-qec', cli, '/dev/null'], { ...options, env });
 };
 
 export const runGit = async (
