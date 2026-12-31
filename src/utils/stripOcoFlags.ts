@@ -1,5 +1,21 @@
 const OCO_LONG_FLAGS = ['--context', '--yes', '--fgm'];
 
+// Only exact options take the next argument. --message=value is self-contained.
+const GIT_VALUE_OPTIONS = new Set([
+  '--message',
+  '--file',
+  '--reuse-message',
+  '--reedit-message',
+  '--template',
+  '--author',
+  '--date',
+  '--fixup',
+  '--squash',
+  '--cleanup',
+  '--trailer',
+  '--pathspec-from-file'
+]);
+
 // A group of short flags, such as `-ny`. These options of `git commit` take
 // the rest of the group as their value, as in `-nmfix`. `-c` is the context
 // flag of OpenCommit, but `-cHEAD` is the git option.
@@ -38,6 +54,13 @@ export function stripOcoFlags(argv: readonly string[]): string[] {
     const group = hasSeparator ? undefined : parseShortFlags(argument);
     if (!group) {
       forwardedArgs.push(argument);
+      if (
+        !hasSeparator &&
+        GIT_VALUE_OPTIONS.has(argument) &&
+        index + 1 < argv.length
+      ) {
+        forwardedArgs.push(argv[++index]);
+      }
       continue;
     }
 
@@ -58,17 +81,29 @@ export function stripOcoFlags(argv: readonly string[]): string[] {
 }
 
 /**
- * Removes the short git options that take a value, and their values. Without
+ * Removes the git options that take a value, and their values. Without
  * this, the CLI parser reads the `y` in `-Skey` as `--yes`.
  */
 export function hideGitValues(argv: readonly string[]): string[] {
   const visibleArgs: string[] = [];
 
   for (let index = 0; index < argv.length; index++) {
+    if (argv[index] === '--') return visibleArgs.concat(argv.slice(index));
+    if (GIT_VALUE_OPTIONS.has(argv[index])) {
+      index++;
+      continue;
+    }
     const group = parseShortFlags(argv[index]);
 
     if (!group?.gitOption) {
       visibleArgs.push(argv[index]);
+      if (
+        (argv[index] === '--context' ||
+          (group?.flags.endsWith('c') && !group.value)) &&
+        index + 1 < argv.length
+      ) {
+        visibleArgs.push(argv[++index]);
+      }
       continue;
     }
 
