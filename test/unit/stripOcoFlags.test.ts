@@ -121,6 +121,9 @@ describe('stripOcoFlags', () => {
       ['-m', '-y'],
       ['-am', '-ny'],
       ['-F', '-c', 'tail'],
+      ['--message', '-y'],
+      ['--message', '--context', '--amend'],
+      ['--trailer', '--yes'],
       ['--', '-ny']
     ].map((argv) => ({ argv }))
   )('forwards $argv unchanged', ({ argv }) => {
@@ -133,6 +136,8 @@ describe('hideGitValues', () => {
     { argv: ['-Skey', '-mtypo', '-uno', 'tail'], expected: ['tail'] },
     { argv: ['-nymtypo', '--amend'], expected: ['-ny', '--amend'] },
     { argv: ['-am', '-y', '-n'], expected: ['-a', '-n'] },
+    { argv: ['--message', '-y', '-n'], expected: ['-n'] },
+    { argv: ['--file', '--context', '-y'], expected: ['-y'] },
     { argv: ['-cmy-branch', 'tail'], expected: ['tail'] }
   ])('hides the git values in $argv', ({ argv, expected }) => {
     expect(hideGitValues(argv)).toEqual(expected);
@@ -142,6 +147,10 @@ describe('hideGitValues', () => {
     [
       ['-ny', '-nyc', 'incident', '-c=must', '--context', 'commit'],
       ['models', '-rp', 'openai'],
+      ['--message=body', '--yes'],
+      ['--context', '--message', '--yes'],
+      ['-nc', '--message', '-y'],
+      ['--', '--message', '-y'],
       ['config', 'set', 'OCO_MODEL=my-model'],
       ['-h', '--help', '--version']
     ].map((argv) => ({ argv }))
